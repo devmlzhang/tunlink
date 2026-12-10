@@ -1,0 +1,95 @@
+/**
+ * Tunlink Design Tokens
+ * 品牌主色：深青（Teal），与侧栏深海军蓝 #1f2a44 呼应
+ * 通过 CSS 变量双套（:root / html.dark）支撑暗黑模式
+ */
+
+:root {
+  /* ===== 品牌色 ===== */
+  --wq-primary: #0d9488;
+  --wq-primary-dark: #0a766d;
+  --wq-primary-light: #56b4ac;
+  --wq-primary-bg: #e7f4f2;
+
+  /* ===== 语义色 ===== */
+  --wq-success: #22a55f;
+  --wq-warning: #d8a012;
+  --wq-danger: #e34d4d;
+  --wq-info: #8892a4;
+
+  /* ===== 中性色（文字） ===== */
+  --wq-text-1: #243249;
+  --wq-text-2: #5a6478;
+  --wq-text-3: #8892a4;
+  --wq-text-4: #a6adba;
+
+  /* ===== 背景与面板 ===== */
+  --wq-bg-page: #f5f7fa;
+  --wq-bg-card: #ffffff;
+  --wq-bg-hover: #f0f3f8;
+  --wq-bg-code: #f0f3f8;
+  --wq-border: #e4e9f0;
+  --wq-border-light: #eef1f6;
+
+  /* ===== 侧栏（两种模式下均为深色） ===== */
+  --wq-aside-bg: #1f2a44;
+  --wq-aside-bg-deep: #182136;
+  --wq-aside-text: #aeb8cc;
+  --wq-aside-active: #ffffff;
+  --wq-aside-group: #66708a;
+
+  /* ===== 圆角 / 间距 / 阴影 ===== */
+  --wq-radius-sm: 6px;
+  --wq-radius: 10px;
+  --wq-radius-lg: 14px;
+  --wq-gap: 16px;
+  --wq-shadow-card: 0 1px 3px rgba(31, 42, 68, 0.06), 0 4px 14px rgba(31, 42, 68, 0.05);
+  --wq-shadow-card-hover: 0 2px 6px rgba(31, 42, 68, 0.08), 0 8px 24px rgba(31, 42, 68, 0.1);
+
+  /* ===== Element Plus 主题变量覆盖 ===== */
+  --el-color-primary: var(--wq-primary);
+  --el-color-primary-dark-2: var(--wq-primary-dark);
+  --el-color-primary-light-3: #56b4ac;
+  --el-color-primary-light-5: #86cac4;
+  --el-color-primary-light-7: #b7dfdd;
+  --el-color-primary-light-8: #cfeae7;
+  --el-color-primary-light-9: #e7f4f2;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+}
+
+/* ===== 暗黑模式 ===== */
+html.dark {
+  --wq-text-1: #e2e8f0;
+  --wq-text-2: #b6c0d2;
+  --wq-text-3: #7c8698;
+  --wq-text-4: #5b6472;
+
+  --wq-bg-page: #12161f;
+  --wq-bg-card: #1a2130;
+  --wq-bg-hover: #222b3d;
+  --wq-bg-code: #222b3d;
+  --wq-border: #2a3448;
+  --wq-border-light: #232c3e;
+
+  --wq-aside-bg: #151b29;
+  --wq-aside-bg-deep: #10151f;
+
+  --wq-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --wq-shadow-card-hover: 0 4px 18px rgba(0, 0, 0, 0.4);
+
+  --el-color-primary-light-3: #09685f;
+  --el-color-primary-light-5: #074a44;
+  --el-color-primary-light-7: #042c29;
+  --el-color-primary-light-8: #031e1b;
+  --el-color-primary-light-9: #0d2b28;
+
+  --el-bg-color: var(--wq-bg-card);
+  --el-bg-color-page: var(--wq-bg-page);
+  --el-border-color: var(--wq-border);
+  --el-border-color-light: var(--wq-border-light);
+  --el-border-color-lighter: var(--wq-border-light);
+  --el-fill-color-light: var(--wq-bg-hover);
+  --el-text-color-primary: var(--wq-text-1);
+  --el-text-color-regular: var(--wq-text-2);
+}

@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.tunlink</groupId>
+        <artifactId>tunlink-parent</artifactId>
+        <version>0.2.0</version>
+    </parent>
+    <artifactId>tunlink-server-web</artifactId>
+    <packaging>jar</packaging>
+    <name>tunlink-server-web</name>
+    <description>服务端 WEB 控制台：管理 API / 静态资源托管 / 启动装配（main）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-all</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-protocol</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-server-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-server-store</artifactId>
+        </dependency>
+        <!-- 仅测试用：全链路集成测试在同 JVM 内以编程方式启动真实 agent 容器，
+             test scope 不进入生产产物与 distribution 打包 -->
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-agent</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>tunlink-server</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>org.tunlink.server.ProxyServerContainer</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>distro-dir</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <configuration>
+                            <descriptors>
+                                <descriptor>src/main/assembly/distro.xml</descriptor>
+                            </descriptors>
+                            <outputDirectory>${project.parent.basedir}/distribution</outputDirectory>
+                            <appendAssemblyId>false</appendAssemblyId>
+                            <finalName>tunlink-server-${project.version}</finalName>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>distro-archive</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <configuration>
+                            <descriptors>
+                                <descriptor>src/main/assembly/distro-archive.xml</descriptor>
+                            </descriptors>
+                            <outputDirectory>${project.parent.basedir}/distribution</outputDirectory>
+                            <appendAssemblyId>false</appendAssemblyId>
+                            <finalName>tunlink-server-${project.version}</finalName>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- 前端构建集成：自动下载项目级 Node.js 到构建目录，
+                 构建机无需预装 Node/npm（仅 JDK 即可完成完整构建）。
+                 产物经 vite 输出到 target/web 并打包进 distribution/web；
+                 -Dskip.frontend=true 可跳过前端构建 -->
+            <plugin>
+                <groupId>com.github.eirslett</groupId>
+                <artifactId>frontend-maven-plugin</artifactId>
+                <version>1.15.1</version>
+                <configuration>
+                    <skip>${skip.frontend}</skip>
+                    <workingDirectory>${project.parent.basedir}/frontend</workingDirectory>
+                    <installDirectory>${project.build.directory}</installDirectory>
+                    <nodeDownloadRoot>https://npmmirror.com/mirrors/node/</nodeDownloadRoot>
+                    <npmRegistryURL>https://registry.npmmirror.com</npmRegistryURL>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>install-node-and-npm</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>install-node-and-npm</goal>
+                        </goals>
+                        <configuration>
+                            <nodeVersion>v22.20.0</nodeVersion>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-install</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>install</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-build</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run build</arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

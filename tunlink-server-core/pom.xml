@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.tunlink</groupId>
+        <artifactId>tunlink-parent</artifactId>
+        <version>0.2.0</version>
+    </parent>
+    <artifactId>tunlink-server-core</artifactId>
+    <packaging>jar</packaging>
+    <name>tunlink-server-core</name>
+    <description>服务端代理引擎：通道管理 / 端口映射 / 限速 / 防护 / 指标采集（不含 Web 控制台）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-all</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-protocol</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tunlink</groupId>
+            <artifactId>tunlink-server-store</artifactId>
+        </dependency>
+    </dependencies>
+</project>

@@ -1,0 +1,29 @@
+# Build output
+target/
+distribution/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Logs
+logs/
+*.log
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local agent docs / tools
+.trae/
+
+# Runtime data
+*.pid
