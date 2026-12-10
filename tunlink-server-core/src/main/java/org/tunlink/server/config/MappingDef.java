@@ -31,14 +31,21 @@ package org.tunlink.server.config;
  * @param enabled  是否启用；null 视为 true
  * @param host     http 类型映射的域名（按 Host 路由，共享 vhost 端口）
  * @param speedLimit 单连接带宽限制 KB/s（上下行各限此值）；null 或 0 表示不限速
+ * @param quotaDailyMb   每日流量上限 MB；null 或 0 表示不限，超限自动断开该映射全部连接
+ * @param quotaMonthlyMb 每月流量上限 MB；null 或 0 表示不限
+ * @param secretKey      stcp 类型映射的访问密钥（访客 CONNECT 时必须携带）；其他类型为 null
  */
 public record MappingDef(Integer inetPort, String lan, String name,
         String type, Integer portTo, String allowIps, Boolean enabled, String host,
-        Integer speedLimit) {
+        Integer speedLimit, Integer quotaDailyMb, Integer quotaMonthlyMb, String secretKey) {
 
     public static final String TYPE_TCP = "tcp";
     public static final String TYPE_UDP = "udp";
     public static final String TYPE_HTTP = "http";
+    /** 静态文件映射：lan 为服务端本机目录路径，服务端直接对外服务，不经过代理客户端 */
+    public static final String TYPE_STATIC_FILE = "static_file";
+    /** STCP 加密映射：不占公网端口，访客凭 secretKey 通过指令端口配对访问 */
+    public static final String TYPE_STCP = "stcp";
 
     public String typeOrDefault() {
         return (type == null || type.isEmpty()) ? TYPE_TCP : type.toLowerCase();
@@ -50,6 +57,14 @@ public record MappingDef(Integer inetPort, String lan, String name,
 
     public int speedLimitOrZero() {
         return speedLimit == null || speedLimit < 0 ? 0 : speedLimit;
+    }
+
+    public long quotaDailyMbOrZero() {
+        return quotaDailyMb == null || quotaDailyMb < 0 ? 0 : quotaDailyMb;
+    }
+
+    public long quotaMonthlyMbOrZero() {
+        return quotaMonthlyMb == null || quotaMonthlyMb < 0 ? 0 : quotaMonthlyMb;
     }
 
     /** 端口段大小（单端口映射为 1） */

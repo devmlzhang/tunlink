@@ -10,6 +10,7 @@ const router = createRouter({
     { path: '/config', name: 'config', component: () => import('../views/ClientConfig.vue') },
     { path: '/keys', name: 'keys', component: () => import('../views/KeyManager.vue') },
     { path: '/connections', name: 'connections', component: () => import('../views/Connections.vue') },
+    { path: '/accesslog', name: 'accesslog', component: () => import('../views/AccessLog.vue') },
     { path: '/certs', name: 'certs', component: () => import('../views/Certs.vue') },
     { path: '/stats', name: 'stats', component: () => import('../views/Statistics.vue') },
     { path: '/events', name: 'events', component: () => import('../views/Events.vue') },

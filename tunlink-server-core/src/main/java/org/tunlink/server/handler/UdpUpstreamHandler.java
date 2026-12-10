@@ -86,6 +86,10 @@ public class UdpUpstreamHandler extends SimpleChannelInboundHandler<DatagramPack
     private final ProxyChannelManager channels;
     private final ProxyConfig config;
     private final EventRecorder events;
+    /** 流量配额（AppContext 装配时补环注入） */
+    private volatile org.tunlink.server.metrics.QuotaManager quota;
+    /** 多后端负载均衡选择器（AppContext 装配时补环注入） */
+    private volatile BackendSelector backendSelector;
 
     /**
      * 会话注册表随实例共享：全部 UDP 监听端口共用同一实例（AppContext 装配），
@@ -96,6 +100,16 @@ public class UdpUpstreamHandler extends SimpleChannelInboundHandler<DatagramPack
         this.config = config;
         this.events = events;
         SWEEPER.scheduleWithFixedDelay(this::sweepExpired, 30, 30, TimeUnit.SECONDS);
+    }
+
+    /** 注入流量配额管理器（AppContext 装配时补环调用） */
+    public void initQuota(org.tunlink.server.metrics.QuotaManager quota) {
+        this.quota = quota;
+    }
+
+    /** 注入多后端负载均衡选择器（AppContext 装配时补环调用） */
+    public void initBackendSelector(BackendSelector backendSelector) {
+        this.backendSelector = backendSelector;
     }
 
     public void setSessionBootstrap(Bootstrap bootstrap) {
@@ -133,10 +147,19 @@ public class UdpUpstreamHandler extends SimpleChannelInboundHandler<DatagramPack
             return;
         }
 
+        // 流量配额：超限映射丢弃新会话数据报（窗口重置前持续拒绝）
+        if (quota != null && !quota.allowed("p:" + port)) {
+            events.warn(EventRecorder.TYPE_ALARM, "",
+                    "UDP 端口 " + port + " 流量配额已超限，数据报被丢弃（来源 " + sender.getAddress().getHostAddress() + "）");
+            return;
+        }
+
         String sessionKey = port + "|" + sender.getAddress().getHostAddress() + ":" + sender.getPort();
         Channel session = SESSIONS.get(sessionKey);
         if (session == null) {
-            session = createSession(cmdChannel, port, sender, sessionKey, entry.lan());
+            // 多后端负载均衡：每个新 UDP 会话轮询选择一个后端
+            session = createSession(cmdChannel, port, sender, sessionKey,
+                    backendSelector == null ? entry.lan() : backendSelector.select(entry.lan()));
             if (session == null) {
                 return;
             }

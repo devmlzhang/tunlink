@@ -54,6 +54,11 @@ public class WebFrontController extends SimpleChannelInboundHandler<FullHttpRequ
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) throws Exception {
         if (request.method() != HttpMethod.POST) {
+            // GET /metrics 为 Prometheus 抓取端点，其余 GET 走静态文件
+            if ("/metrics".equals(java.net.URI.create(request.uri()).getPath())) {
+                PrometheusHandler.serve(ctx, request, dispatcher.app());
+                return;
+            }
             StaticFileHandler.serve(ctx, request);
             return;
         }

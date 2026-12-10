@@ -58,6 +58,45 @@
       </div>
     </el-card>
 
+    <el-card shadow="never" class="entry-card">
+      <template #header>
+        <div class="card-head">
+          <span>ACME 自动证书</span>
+          <el-tag v-if="acme" :type="acmeTag.type" effect="dark" size="small">{{ acmeTag.text }}</el-tag>
+        </div>
+      </template>
+      <div v-if="acme" class="acme-body">
+        <div v-if="acme.message" style="margin-bottom: 12px">
+          <el-text :type="acme.state === 'ERROR' ? 'danger' : acme.state === 'OK' ? 'success' : 'primary'"
+            size="small">{{ acme.message }}</el-text>
+        </div>
+        <el-form label-width="120px" style="max-width: 620px">
+          <el-form-item label="账号邮箱">
+            <el-input v-model="acmeForm.email" placeholder="Let's Encrypt 账号邮箱，用于到期提醒" />
+          </el-form-item>
+          <el-form-item label="域名列表">
+            <el-input v-model="acmeForm.domains" type="textarea" :rows="2"
+              placeholder="逗号分隔，如 it.example.com, *.tunlink.cn；需已解析到本服务器" />
+          </el-form-item>
+          <el-form-item label="测试环境">
+            <el-switch v-model="acmeForm.staging" active-text="使用 Let's Encrypt 测试环境（staging，不占正式签发额度）" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="acmeSaving" @click="saveAcme">保存配置</el-button>
+            <el-button type="success" :loading="acme.issuing" :disabled="!acme.enabled" @click="issueAcme">
+              {{ acme.issuing ? '申请中...' : '立即申请' }}
+            </el-button>
+            <el-tag v-if="acme.expiresAt > 0" size="small" effect="plain" style="margin-left: 12px">
+              当前证书有效期至 {{ new Date(acme.expiresAt).toLocaleDateString() }}，30 天内自动续期
+            </el-tag>
+          </el-form-item>
+        </el-form>
+        <el-alert type="info" show-icon :closable="false"
+          title="http-01 挑战要求公网 80 端口可达（默认 acme.http.port=80，可在 config.properties 修改并在前置代理转发 /.well-known/acme-challenge/）"
+          description="申请成功后证书自动加入下方证书列表并参与 SNI 分流，之后由服务端每 6 小时检查、到期前 30 天自动续签。" />
+      </div>
+    </el-card>
+
     <el-card shadow="never">
       <el-table :data="certs" v-loading="loading" stripe>
         <el-table-column prop="domain" label="主域名" min-width="160" />
@@ -138,17 +177,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import Layout from './Layout.vue'
-import { api, type CertItem, type CertUploadPayload, type EntryStatus } from '../api'
+import { api, type AcmeStatus, type CertItem, type CertUploadPayload, type EntryStatus } from '../api'
 
 const certs = ref<CertItem[]>([])
 const loading = ref(false)
 const uploadVisible = ref(false)
 const uploading = ref(false)
 const entry = ref<EntryStatus | null>(null)
+const acme = ref<AcmeStatus | null>(null)
+const acmeSaving = ref(false)
+const acmeForm = reactive({ email: '', domains: '', staging: false })
+let acmeTimer: number | undefined
+
+const acmeTag = computed(() => {
+  const a = acme.value
+  if (!a) return { type: 'info' as const, text: '-' }
+  if (a.issuing || a.state === 'RUNNING') return { type: 'warning' as const, text: '申请中' }
+  if (a.state === 'ERROR') return { type: 'danger' as const, text: '失败' }
+  if (a.state === 'OK') return { type: 'success' as const, text: '运行中' }
+  return { type: 'info' as const, text: '未启用' }
+})
 
 const entryTag = computed(() => {
   const e = entry.value
@@ -186,6 +238,31 @@ async function load() {
       entry.value = resp.data
     }
   } catch { /* 状态接口失败不影响证书列表 */ }
+  try {
+    const resp = await api.acmeStatus()
+    if (resp.code === 20000) {
+      acme.value = resp.data
+      acmeForm.email = resp.data.email
+      acmeForm.domains = resp.data.domains
+      acmeForm.staging = resp.data.staging
+    }
+  } catch { /* ACME 状态失败不影响主列表 */ }
+  // 签发进行中时自动轮询状态
+  clearInterval(acmeTimer)
+  if (acme.value?.issuing) {
+    acmeTimer = window.setInterval(async () => {
+      try {
+        const resp = await api.acmeStatus()
+        if (resp.code === 20000) {
+          acme.value = resp.data
+          if (!resp.data.issuing) {
+            clearInterval(acmeTimer)
+            load()
+          }
+        }
+      } catch { /* 轮询失败忽略 */ }
+    }, 3000)
+  }
 }
 
 function openUpload() {
@@ -231,6 +308,33 @@ async function remove(row: CertItem) {
   }
 }
 
+async function saveAcme() {
+  acmeSaving.value = true
+  try {
+    const resp = await api.acmeSave({ ...acmeForm })
+    if (resp.code === 20000) {
+      ElMessage.success('ACME 配置已保存')
+      load()
+    } else {
+      ElMessage.error(resp.message || '保存失败')
+    }
+  } finally {
+    acmeSaving.value = false
+  }
+}
+
+async function issueAcme() {
+  const resp = await api.acmeIssue()
+  if (resp.code === 20000) {
+    ElMessage.success(resp.message || '已开始申请')
+    load()
+  } else {
+    ElMessage.error(resp.message || '触发失败')
+  }
+}
+
+onBeforeUnmount(() => clearInterval(acmeTimer))
+
 onMounted(load)
 </script>
 
@@ -246,4 +350,5 @@ onMounted(load)
 .entry-domains { margin-top: 12px; }
 .muted-label { font-size: 12px; color: #8a94a6; }
 .entry-tip { margin-top: 12px; }
+.acme-body { padding: 4px 0; }
 </style>

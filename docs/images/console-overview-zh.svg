@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif">
+  <!-- ===== 浏览器外框 ===== -->
+  <rect width="1440" height="900" rx="12" fill="#ffffff" stroke="#e4e9f0"/>
+  <rect width="1440" height="40" rx="12" fill="#e8ecf2"/>
+  <rect y="28" width="1440" height="12" fill="#e8ecf2"/>
+  <circle cx="26" cy="20" r="7" fill="#ff5f57"/><circle cx="48" cy="20" r="7" fill="#febc2e"/><circle cx="70" cy="20" r="7" fill="#28c840"/>
+  <rect x="560" y="10" width="320" height="21" rx="10.5" fill="#ffffff" stroke="#d7dce4"/>
+  <text x="720" y="24" text-anchor="middle" font-size="12" fill="#5a6478">http://your-server:8090</text>
+
+  <!-- ===== 侧栏 ===== -->
+  <rect y="40" width="230" height="860" fill="#1f2a44"/>
+  <rect x="24" y="60" width="18" height="18" rx="4" fill="#0d9488"/>
+  <text x="50" y="74" font-size="17" font-weight="700" fill="#ffffff">Tunlink</text>
+
+  <g font-size="13">
+    <text x="24" y="112" font-size="10" fill="#66708a">监控</text>
+    <rect x="12" y="122" width="206" height="28" rx="6" fill="#0d9488"/>
+    <text x="28" y="141" fill="#ffffff" font-weight="600">总览</text>
+    <text x="28" y="175" fill="#aeb8cc">连接管理</text>
+    <text x="28" y="209" fill="#aeb8cc">访问日志</text>
+    <text x="28" y="243" fill="#aeb8cc">网络拓扑</text>
+    <text x="28" y="277" fill="#aeb8cc">事件日志</text>
+    <text x="28" y="311" fill="#aeb8cc">数据统计</text>
+    <text x="28" y="345" fill="#aeb8cc">一键诊断</text>
+
+    <text x="24" y="383" font-size="10" fill="#66708a">代理管理</text>
+    <text x="28" y="407" fill="#aeb8cc">密钥管理</text>
+    <text x="28" y="441" fill="#aeb8cc">端口映射</text>
+    <text x="28" y="475" fill="#aeb8cc">HTTPS 证书</text>
+
+    <text x="24" y="513" font-size="10" fill="#66708a">系统</text>
+    <text x="28" y="537" fill="#aeb8cc">安全设置</text>
+    <text x="28" y="571" fill="#aeb8cc">日志查看</text>
+    <text x="28" y="605" fill="#aeb8cc">系统监控</text>
+  </g>
+
+  <g font-size="11" fill="#66708a">
+    <circle cx="28" cy="828" r="5" fill="none" stroke="#66708a" stroke-width="1.5"/>
+    <path d="M24 838a7 7 0 0 1 8 0" fill="none" stroke="#66708a" stroke-width="1.5"/>
+    <text x="42" y="832">admin</text>
+    <rect x="42" y="858" width="88" height="20" rx="10" fill="#22304f"/>
+    <circle cx="55" cy="868" r="6" fill="#0d9488"/>
+    <text x="70" y="872">深色模式</text>
+  </g>
+
+  <!-- ===== 主区域 ===== -->
+  <rect x="230" y="40" width="1210" height="860" fill="#f5f7fa"/>
+  <text x="254" y="84" font-size="20" font-weight="700" fill="#243249">总览</text>
+  <text x="1416" y="84" text-anchor="end" font-size="12" fill="#8892a4">10s 自动刷新 · WebSocket 实时推送（/ws/realtime）</text>
+
+  <!-- 统计卡片 -->
+  <g>
+    <rect x="254" y="104" width="278" height="80" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <rect x="270" y="126" width="36" height="36" rx="8" fill="#e7f4f2"/>
+    <circle cx="288" cy="140" r="7" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <path d="M281 152a9 9 0 0 1 14 0" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <text x="318" y="136" font-size="12" fill="#8892a4">在线客户端</text>
+    <text x="318" y="166" font-size="24" font-weight="700" fill="#243249">3 <tspan font-size="11" font-weight="400" fill="#8892a4">/ 共 4 台</tspan></text>
+
+    <rect x="548" y="104" width="278" height="80" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <rect x="564" y="126" width="36" height="36" rx="8" fill="#e7f4f2"/>
+    <path d="M570 146h8l3-10 4 16 3-6h8" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <text x="612" y="136" font-size="12" fill="#8892a4">端口映射</text>
+    <text x="612" y="166" font-size="24" font-weight="700" fill="#243249">8 <tspan font-size="11" font-weight="400" fill="#8892a4">TCP 4 · UDP 1 · HTTP 2 · STCP 1</tspan></text>
+
+    <rect x="842" y="104" width="278" height="80" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <rect x="858" y="126" width="36" height="36" rx="8" fill="#e7f4f2"/>
+    <path d="M864 150h24M876 138v24" stroke="#0d9488" stroke-width="2"/>
+    <text x="906" y="136" font-size="12" fill="#8892a4">活跃连接</text>
+    <text x="906" y="166" font-size="24" font-weight="700" fill="#243249">27 <tspan font-size="11" font-weight="400" fill="#8892a4">↑ 3.2 GB · ↓ 8.4 GB</tspan></text>
+
+    <rect x="1136" y="104" width="280" height="80" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <rect x="1152" y="126" width="36" height="36" rx="8" fill="#e7f4f2"/>
+    <path d="M1158 152l7-8 6 5 10-12" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <text x="1200" y="136" font-size="12" fill="#8892a4">今日流量</text>
+    <text x="1200" y="166" font-size="24" font-weight="700" fill="#243249">12.6 GB</text>
+    <polyline points="1300,168 1314,160 1328,164 1342,152 1356,158 1370,146 1384,150 1398,140" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <text x="1398" y="132" text-anchor="end" font-size="10" fill="#8892a4">10 分钟吞吐</text>
+  </g>
+
+  <!-- 客户端列表 -->
+  <g>
+    <rect x="254" y="200" width="700" height="220" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <text x="274" y="230" font-size="14" font-weight="700" fill="#243249">客户端列表</text>
+    <rect x="852" y="212" width="82" height="22" rx="11" fill="#e7f4f2"/>
+    <text x="893" y="227" text-anchor="middle" font-size="11" fill="#0a766d">3 在线 / 1 离线</text>
+
+    <g font-size="11" fill="#8892a4">
+      <text x="274" y="258">名称</text><text x="380" y="258">clientKey</text><text x="480" y="258">状态</text>
+      <text x="540" y="258">连接 IP</text><text x="630" y="258">版本</text><text x="676" y="258">在线时长</text><text x="766" y="258">标签</text>
+    </g>
+    <rect x="274" y="266" width="660" height="1" fill="#eef1f6"/>
+
+    <g font-size="12">
+      <text x="274" y="290" fill="#243249" font-weight="600">测试客户端</text>
+      <text x="380" y="290" fill="#5a6478" font-family="Menlo,monospace">client</text>
+      <circle cx="484" cy="286" r="4" fill="#22a55f"/><circle cx="484" cy="286" r="7" fill="#22a55f" opacity="0.25"/>
+      <text x="496" y="290" fill="#22a55f">在线</text>
+      <text x="540" y="290" fill="#5a6478">116.24.58.117</text>
+      <text x="630" y="290" fill="#5a6478">0.2.0</text>
+      <text x="676" y="290" fill="#5a6478">3 天 4 小时</text>
+      <rect x="766" y="274" width="34" height="18" rx="9" fill="#e7f4f2"/><text x="783" y="287" text-anchor="middle" font-size="10" fill="#0a766d">生产</text>
+      <rect x="806" y="274" width="34" height="18" rx="9" fill="#e7f4f2"/><text x="823" y="287" text-anchor="middle" font-size="10" fill="#0a766d">华东</text>
+
+      <text x="274" y="326" fill="#243249" font-weight="600">办公室 NAS</text>
+      <text x="380" y="326" fill="#5a6478" font-family="Menlo,monospace">office-nas</text>
+      <circle cx="484" cy="322" r="4" fill="#22a55f"/><circle cx="484" cy="322" r="7" fill="#22a55f" opacity="0.25"/>
+      <text x="496" y="326" fill="#22a55f">在线</text>
+      <text x="540" y="326" fill="#5a6478">223.104.3.88</text>
+      <text x="630" y="326" fill="#5a6478">0.2.0</text>
+      <text x="676" y="326" fill="#5a6478">17 小时</text>
+      <rect x="766" y="310" width="34" height="18" rx="9" fill="#e7f4f2"/><text x="783" y="323" text-anchor="middle" font-size="10" fill="#0a766d">办公</text>
+
+      <text x="274" y="362" fill="#243249" font-weight="600">家里的服务器</text>
+      <text x="380" y="362" fill="#5a6478" font-family="Menlo,monospace">home-srv</text>
+      <circle cx="484" cy="358" r="4" fill="#22a55f"/><circle cx="484" cy="358" r="7" fill="#22a55f" opacity="0.25"/>
+      <text x="496" y="362" fill="#22a55f">在线</text>
+      <text x="540" y="362" fill="#5a6478">120.85.19.4</text>
+      <text x="630" y="362" fill="#5a6478">0.1.9</text>
+      <text x="676" y="362" fill="#5a6478">2 小时</text>
+      <rect x="766" y="346" width="34" height="18" rx="9" fill="#e7f4f2"/><text x="783" y="359" text-anchor="middle" font-size="10" fill="#0a766d">个人</text>
+
+      <text x="274" y="398" fill="#243249" font-weight="600" opacity="0.55">实验机</text>
+      <text x="380" y="398" fill="#5a6478" font-family="Menlo,monospace" opacity="0.55">lab</text>
+      <circle cx="484" cy="394" r="4" fill="#a6adba"/>
+      <text x="496" y="398" fill="#8892a4">离线</text>
+      <text x="540" y="398" fill="#a6adba">—</text>
+      <text x="630" y="398" fill="#a6adba">—</text>
+      <text x="676" y="398" fill="#a6adba">—</text>
+      <rect x="766" y="382" width="34" height="18" rx="9" fill="#eef1f6"/><text x="783" y="395" text-anchor="middle" font-size="10" fill="#8892a4">测试</text>
+    </g>
+    <text x="274" y="410" font-size="10" fill="#a6adba">呼吸灯 = 在线状态 · 延迟按 RTT 着色 · 每行可一键诊断 / 轮换密钥</text>
+  </g>
+
+  <!-- 流量趋势 -->
+  <g>
+    <rect x="970" y="200" width="446" height="220" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <text x="990" y="230" font-size="14" font-weight="700" fill="#243249">流量趋势</text>
+    <text x="1396" y="230" text-anchor="end" font-size="10" fill="#8892a4">10s 采样 · 保留 7 天（ECharts）</text>
+    <g stroke="#eef1f6"><path d="M990 270H1396M990 305H1396M990 340H1396M990 375H1396"/></g>
+    <g font-size="9" fill="#a6adba">
+      <text x="986" y="274" text-anchor="end">40M</text><text x="986" y="309" text-anchor="end">30M</text>
+      <text x="986" y="344" text-anchor="end">20M</text><text x="986" y="379" text-anchor="end">10M</text>
+    </g>
+    <path d="M998 356 C1018 348 1034 362 1054 350 S1090 322 1110 330 S1146 356 1166 344 S1202 306 1222 312 S1258 344 1278 330 S1314 296 1334 302 S1370 322 1388 310 L1388 396 L998 396 Z" fill="#0d9488" opacity="0.14"/>
+    <path d="M998 356 C1018 348 1034 362 1054 350 S1090 322 1110 330 S1146 356 1166 344 S1202 306 1222 312 S1258 344 1278 330 S1314 296 1334 302 S1370 322 1388 310" fill="none" stroke="#0d9488" stroke-width="2"/>
+    <path d="M998 376 C1022 372 1042 380 1062 372 S1102 356 1122 362 S1162 376 1182 368 S1222 344 1242 350 S1282 366 1302 358 S1342 340 1388 344" fill="none" stroke="#56b4ac" stroke-width="2" stroke-dasharray="1 0"/>
+    <g font-size="9" fill="#a6adba">
+      <text x="998" y="410">10:30</text><text x="1092" y="410">10:33</text><text x="1186" y="410">10:36</text><text x="1280" y="410">10:39</text><text x="1382" y="410">10:40</text>
+    </g>
+    <rect x="990" y="416" width="10" height="3" rx="1.5" fill="#0d9488"/><text x="1006" y="421" font-size="10" fill="#5a6478">下行</text>
+    <rect x="1042" y="416" width="10" height="3" rx="1.5" fill="#56b4ac"/><text x="1058" y="421" font-size="10" fill="#5a6478">上行</text>
+  </g>
+
+  <!-- 端口映射 -->
+  <g>
+    <rect x="254" y="436" width="1162" height="392" rx="10" fill="#ffffff" stroke="#e4e9f0"/>
+    <text x="274" y="466" font-size="14" font-weight="700" fill="#243249">端口映射</text>
+    <text x="1396" y="466" text-anchor="end" font-size="11" fill="#8892a4">保存即生效 · 保存前自动快照（保留 20 份可回滚）· 支持配置导出</text>
+
+    <g font-size="11" fill="#8892a4">
+      <text x="274" y="494">类型</text><text x="356" y="494">名称</text><text x="486" y="494">客户端</text>
+      <text x="580" y="494">公网端口 / 域名</text><text x="740" y="494">内网目标</text><text x="890" y="494">带宽限制</text>
+      <text x="972" y="494">健康</text><text x="1052" y="494">状态</text><text x="1132" y="494">操作</text>
+    </g>
+    <rect x="274" y="502" width="1122" height="1" fill="#eef1f6"/>
+
+    <!-- 行 1 TCP -->
+    <g font-size="12">
+      <rect x="274" y="514" width="52" height="20" rx="10" fill="#e7f4f2"/><text x="300" y="528" text-anchor="middle" font-size="10" font-weight="600" fill="#0a766d">TCP</text>
+      <text x="356" y="528" fill="#243249" font-weight="600">内网 web</text>
+      <text x="486" y="528" fill="#5a6478">测试客户端</text>
+      <text x="580" y="528" fill="#5a6478" font-family="Menlo,monospace">18180</text>
+      <text x="740" y="528" fill="#5a6478" font-family="Menlo,monospace">192.168.1.99:80</text>
+      <text x="890" y="528" fill="#5a6478">2048 KB/s</text>
+      <circle cx="976" cy="524" r="4" fill="#22a55f"/><text x="988" y="528" fill="#22a55f">ok</text>
+      <rect x="1052" y="514" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="523" r="6" fill="#ffffff"/>
+      <text x="1132" y="528" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 2 HTTP -->
+    <g font-size="12">
+      <rect x="274" y="554" width="52" height="20" rx="10" fill="#e8effc"/><text x="300" y="568" text-anchor="middle" font-size="10" font-weight="600" fill="#3d6fd6">HTTP</text>
+      <text x="356" y="568" fill="#243249" font-weight="600">域名应用</text>
+      <text x="486" y="568" fill="#5a6478">测试客户端</text>
+      <text x="580" y="568" fill="#5a6478" font-family="Menlo,monospace">:8080 · app.example.com</text>
+      <text x="740" y="568" fill="#5a6478" font-family="Menlo,monospace">192.168.1.100:8080</text>
+      <text x="890" y="568" fill="#5a6478">不限</text>
+      <circle cx="976" cy="564" r="4" fill="#22a55f"/><text x="988" y="568" fill="#22a55f">ok</text>
+      <rect x="1052" y="554" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="563" r="6" fill="#ffffff"/>
+      <text x="1132" y="568" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 3 UDP -->
+    <g font-size="12">
+      <rect x="274" y="594" width="52" height="20" rx="10" fill="#fdf3e3"/><text x="300" y="608" text-anchor="middle" font-size="10" font-weight="600" fill="#b77d0e">UDP</text>
+      <text x="356" y="608" fill="#243249" font-weight="600">DNS 转发</text>
+      <text x="486" y="608" fill="#5a6478">办公室 NAS</text>
+      <text x="580" y="608" fill="#5a6478" font-family="Menlo,monospace">19000</text>
+      <text x="740" y="608" fill="#5a6478" font-family="Menlo,monospace">192.168.1.101:53</text>
+      <text x="890" y="608" fill="#5a6478">不限</text>
+      <circle cx="976" cy="604" r="4" fill="#22a55f"/><text x="988" y="608" fill="#22a55f">ok</text>
+      <rect x="1052" y="594" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="603" r="6" fill="#ffffff"/>
+      <text x="1132" y="608" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 4 端口段 -->
+    <g font-size="12">
+      <rect x="274" y="634" width="52" height="20" rx="10" fill="#e7f4f2"/><text x="300" y="648" text-anchor="middle" font-size="10" font-weight="600" fill="#0a766d">TCP</text>
+      <text x="356" y="648" fill="#243249" font-weight="600">远程桌面（端口段）</text>
+      <text x="486" y="648" fill="#5a6478">家里的服务器</text>
+      <text x="580" y="648" fill="#5a6478" font-family="Menlo,monospace">18190–18192</text>
+      <text x="740" y="648" fill="#5a6478" font-family="Menlo,monospace">192.168.1.50:3389+</text>
+      <text x="890" y="648" fill="#5a6478">不限</text>
+      <circle cx="976" cy="644" r="4" fill="#22a55f"/><text x="988" y="648" fill="#22a55f">ok</text>
+      <rect x="1052" y="634" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="643" r="6" fill="#ffffff"/>
+      <text x="1132" y="648" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 5 静态文件 -->
+    <g font-size="12">
+      <rect x="274" y="674" width="76" height="20" rx="10" fill="#eef1f6"/><text x="312" y="688" text-anchor="middle" font-size="10" font-weight="600" fill="#5a6478">静态文件</text>
+      <text x="356" y="688" fill="#243249" font-weight="600">静态站点</text>
+      <text x="486" y="688" fill="#5a6478">服务端本机</text>
+      <text x="580" y="688" fill="#5a6478" font-family="Menlo,monospace">18080</text>
+      <text x="740" y="688" fill="#5a6478" font-family="Menlo,monospace">/data/www</text>
+      <text x="890" y="688" fill="#5a6478">不限</text>
+      <circle cx="976" cy="684" r="4" fill="#22a55f"/><text x="988" y="688" fill="#22a55f">ok</text>
+      <rect x="1052" y="674" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="683" r="6" fill="#ffffff"/>
+      <text x="1132" y="688" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 6 STCP -->
+    <g font-size="12">
+      <rect x="274" y="714" width="52" height="20" rx="10" fill="#fdecec"/><text x="300" y="728" text-anchor="middle" font-size="10" font-weight="600" fill="#c03e3e">STCP</text>
+      <text x="356" y="728" fill="#243249" font-weight="600">SSH 加密穿透</text>
+      <text x="486" y="728" fill="#5a6478">测试客户端</text>
+      <text x="580" y="728" fill="#5a6478">不开公网端口 · 密钥配对</text>
+      <text x="740" y="728" fill="#5a6478" font-family="Menlo,monospace">192.168.1.99:22</text>
+      <text x="890" y="728" fill="#5a6478">不限</text>
+      <circle cx="976" cy="724" r="4" fill="#22a55f"/><text x="988" y="728" fill="#22a55f">ok</text>
+      <rect x="1052" y="714" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="723" r="6" fill="#ffffff"/>
+      <text x="1132" y="728" fill="#8892a4">编辑 · 停用</text>
+    </g>
+    <!-- 行 7 后端故障 -->
+    <g font-size="12">
+      <rect x="274" y="754" width="52" height="20" rx="10" fill="#e7f4f2"/><text x="300" y="768" text-anchor="middle" font-size="10" font-weight="600" fill="#0a766d">TCP</text>
+      <text x="356" y="768" fill="#243249" font-weight="600">数据库（受限访问）</text>
+      <text x="486" y="768" fill="#5a6478">办公室 NAS</text>
+      <text x="580" y="768" fill="#5a6478" font-family="Menlo,monospace">18306 · 白名单 10.*</text>
+      <text x="740" y="768" fill="#5a6478" font-family="Menlo,monospace">192.168.1.101:3306</text>
+      <text x="890" y="768" fill="#5a6478">不限</text>
+      <circle cx="976" cy="764" r="4" fill="#e34d4d"/><text x="988" y="768" fill="#e34d4d">fail</text>
+      <rect x="1052" y="754" width="34" height="18" rx="9" fill="#22a55f"/><circle cx="1079" cy="763" r="6" fill="#ffffff"/>
+      <text x="1132" y="768" fill="#8892a4">编辑 · 停用</text>
+    </g>
+
+    <rect x="274" y="790" width="1122" height="1" fill="#eef1f6"/>
+    <g font-size="10" fill="#8892a4">
+      <circle cx="282" cy="808" r="3" fill="#e34d4d"/><text x="292" y="812">后端不可达 —— 一键诊断会给出「内网探测」建议，定位慢在哪一段</text>
+      <circle cx="622" cy="808" r="3" fill="#0d9488"/><text x="632" y="812">每映射支持日 / 月流量配额（quotaDailyMb / quotaMonthlyMb），超限自动断开</text>
+      <circle cx="1022" cy="808" r="3" fill="#d8a012"/><text x="1032" y="812">停用即解绑端口</text>
+    </g>
+  </g>
+
+  <text x="230" y="876" font-size="10" fill="#a6adba" transform="translate(24,0)">Tunlink WEB 控制台 · 深青品牌色 Design Token 主题 · 深浅双主题一键切换</text>
+</svg>

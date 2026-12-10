@@ -34,6 +34,7 @@ import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
+import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
@@ -55,20 +56,36 @@ public class StaticFileHandler {
     }
 
     public static void serve(ChannelHandlerContext ctx, FullHttpRequest request) throws IOException {
+        serveDirectory(ctx, request, new File(WEB_ROOT));
+    }
+
+    /**
+     * 从指定根目录服务静态文件（static_file 映射复用）。
+     *
+     * <p>安全约束：仅 GET/HEAD；URI 禁止 "../"；canonical path 必须落在根目录内（防符号链接穿越）；
+     * 目录请求回退 index.html，无 index.html 按 404 处理（与 frp static_file 行为一致，不做目录列表）。
+     */
+    public static void serveDirectory(ChannelHandlerContext ctx, FullHttpRequest request, File root)
+            throws IOException {
         HttpResponseStatus status = HttpResponseStatus.OK;
         String uriPath = URI.create(request.uri()).getPath();
-        if (uriPath.contains("../")) {
+        if (uriPath.contains("../") || !canonicalInside(root, uriPath)) {
             outputContent(ctx, request, HttpResponseStatus.FORBIDDEN.code(), "Forbidden", "text/html;charset=utf-8");
             return;
         }
+        if (request.method() != HttpMethod.GET && request.method() != HttpMethod.HEAD) {
+            outputContent(ctx, request, HttpResponseStatus.METHOD_NOT_ALLOWED.code(),
+                    "Method Not Allowed", "text/html;charset=utf-8");
+            return;
+        }
         uriPath = uriPath.equals("/") ? "/index.html" : uriPath;
-        File file = new File(WEB_ROOT, uriPath);
+        File file = new File(root, uriPath);
         if (file.isDirectory()) {
             file = new File(file, "index.html");
         }
 
-        if (!file.exists() || !file.isFile()) {
-            outputNotFound(ctx, request);
+        if (!file.exists() || !file.isFile() || !file.getCanonicalPath().startsWith(root.getCanonicalPath())) {
+            outputNotFound(ctx, request, root);
             return;
         }
 
@@ -101,8 +118,19 @@ public class StaticFileHandler {
         }
     }
 
-    private static void outputNotFound(ChannelHandlerContext ctx, FullHttpRequest request) {
-        File notFoundFile = new File(WEB_ROOT, "404.html");
+    /** canonical path 边界校验：解析后的路径必须仍在根目录内 */
+    private static boolean canonicalInside(File root, String uriPath) {
+        try {
+            File resolved = new File(root, uriPath.equals("/") ? "/index.html" : uriPath).getCanonicalFile();
+            return resolved.getPath().startsWith(root.getCanonicalPath() + File.separator)
+                    || resolved.getPath().equals(root.getCanonicalPath());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void outputNotFound(ChannelHandlerContext ctx, FullHttpRequest request, File root) {
+        File notFoundFile = new File(root, "404.html");
         byte[] content;
         if (notFoundFile.exists()) {
             try {

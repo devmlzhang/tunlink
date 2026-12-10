@@ -4,7 +4,11 @@
     <div class="page-head">
       <h2>总览</h2>
       <div>
-        <el-input v-model="kw" placeholder="搜索名称 / clientKey" :prefix-icon="Search" clearable style="width: 220px; margin-right: 10px" />
+        <el-select v-model="tagFilter" multiple filterable allow-create default-first-option
+          :reserve-keyword="false" placeholder="按标签筛选" clearable style="width: 200px; margin-right: 10px">
+          <el-option v-for="t in allTags" :key="t" :label="t" :value="t" />
+        </el-select>
+        <el-input v-model="kw" placeholder="搜索名称 / clientKey / 标签" :prefix-icon="Search" clearable style="width: 220px; margin-right: 10px" />
         <el-button :icon="Refresh" circle @click="load" />
       </div>
     </div>
@@ -97,10 +101,16 @@
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
+        <el-table-column label="标签" min-width="120">
+          <template #default="{ row }">
+            <el-tag v-for="t in row.tags || []" :key="t" size="small" effect="plain" class="mapping-tag">{{ t }}</el-tag>
+            <span v-if="!row.tags || row.tags.length === 0" class="muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="端口映射" min-width="240">
           <template #default="{ row }">
-            <el-tag v-for="(m, i) in row.proxyMappings" :key="i" size="small" class="mapping-tag" :type="m.type === 'udp' ? 'warning' : m.type === 'http' ? 'success' : 'primary'" effect="plain">
-              {{ m.type === 'udp' ? 'UDP ' : m.type === 'http' ? 'HTTP ' : '' }}{{ m.type === 'http' ? m.host : m.inetPort + (m.portTo ? '-' + m.portTo : '') }} → {{ m.lan }}
+            <el-tag v-for="(m, i) in row.proxyMappings" :key="i" size="small" class="mapping-tag" :type="m.type === 'udp' ? 'warning' : m.type === 'http' ? 'success' : m.type === 'stcp' ? 'danger' : m.type === 'static_file' ? 'info' : 'primary'" effect="plain">
+              {{ m.type === 'udp' ? 'UDP ' : m.type === 'http' ? 'HTTP ' : m.type === 'stcp' ? 'STCP ' : m.type === 'static_file' ? 'FILE ' : '' }}{{ m.type === 'http' ? m.host : m.inetPort ?? '' }} → {{ m.lan }}
             </el-tag>
             <span v-if="!row.proxyMappings || row.proxyMappings.length === 0" class="muted">无</span>
           </template>
@@ -116,6 +126,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh, Search, CopyDocument, Monitor, Connection, Share, DataLine } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import { copyText } from '../utils/clipboard'
+import { onRealtime, realtimeConnected } from '../realtime'
 import Layout from './Layout.vue'
 import { api, type ClientDef, type TrafficRow } from '../api'
 
@@ -126,13 +137,29 @@ const sparkEl = ref<HTMLElement>()
 const totalRate = ref(0)
 let timer: number | undefined
 let sparkTimer: number | undefined
+let offRealtime: (() => void) | undefined
 let chart: echarts.ECharts | undefined
 
 const filtered = computed(() => {
   const k = kw.value.trim().toLowerCase()
-  if (!k) return clients.value
-  return clients.value.filter(c =>
-    (c.name || '').toLowerCase().includes(k) || (c.clientKey || '').toLowerCase().includes(k))
+  const tf = tagFilter.value
+  return clients.value.filter(c => {
+    if (tf.length > 0) {
+      const tags = c.tags || []
+      if (!tf.every(t => tags.includes(t))) return false
+    }
+    if (!k) return true
+    return (c.name || '').toLowerCase().includes(k) || (c.clientKey || '').toLowerCase().includes(k)
+      || (c.tags || []).some(t => t.toLowerCase().includes(k))
+  })
+})
+const tagFilter = ref<string[]>([])
+const allTags = computed(() => {
+  const set = new Set<string>()
+  for (const c of clients.value) {
+    for (const t of c.tags || []) set.add(t)
+  }
+  return Array.from(set)
 })
 
 async function copy(text: string) {
@@ -223,12 +250,21 @@ async function load() {
 onMounted(() => {
   load()
   loadSpark()
-  timer = window.setInterval(load, 10000)
+  // 实时推送：快照到达直接刷新客户端列表，WS 未连接时回退 10s 轮询
+  offRealtime = onRealtime((msg) => {
+    if (msg.type === 'snapshot' && msg.data?.clients) {
+      clients.value = msg.data.clients
+    }
+  })
+  timer = window.setInterval(() => {
+    if (!realtimeConnected()) load()
+  }, 10000)
   sparkTimer = window.setInterval(loadSpark, 10000)
 })
 onUnmounted(() => {
   timer && clearInterval(timer)
   sparkTimer && clearInterval(sparkTimer)
+  offRealtime?.()
   chart?.dispose()
   chart = undefined
 })

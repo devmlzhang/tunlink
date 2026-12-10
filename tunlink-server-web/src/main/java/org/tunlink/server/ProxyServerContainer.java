@@ -38,6 +38,9 @@ import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.metrics.TrafficMetricsHandler;
 import org.tunlink.server.ssl.DynamicSniHandler;
 import org.tunlink.server.web.ApiDispatcher;
+import org.tunlink.server.web.RealtimeBroadcaster;
+import org.tunlink.server.web.RealtimeSocketHandler;
+import org.tunlink.server.web.StaticFileMappingHandler;
 import org.tunlink.server.web.WebFrontController;
 
 import io.netty.bootstrap.Bootstrap;
@@ -51,6 +54,7 @@ import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
 import io.netty.handler.ssl.SslHandler;
 import javax.net.ssl.SSLContext;
@@ -94,11 +98,12 @@ public class ProxyServerContainer {
         startVhostHttpsPort(props, app);
         startWebServer(config, app);
 
-        // 流量采样、证书加载、告警配置、延迟探测
+        // 流量采样、证书加载、告警配置、延迟探测、ACME 续期检查
         app.trafficSampler().start();
         app.certs().load();
         app.alarms().reload();
         app.latencyProbe().start();
+        app.acme().start();
 
         config.addConfigChangedListener(() -> {
             bindUserPorts(app);
@@ -193,6 +198,10 @@ public class ProxyServerContainer {
             if (entry != null && MappingDef.TYPE_UDP.equals(entry.type())) {
                 continue; // UDP 端口由 bindUdpPorts 以数据报方式绑定
             }
+            if (entry != null && MappingDef.TYPE_STATIC_FILE.equals(entry.type())) {
+                bindStaticFilePort(app, port, entry);
+                continue; // 静态文件映射由服务端直接服务，不经过代理客户端
+            }
             try {
                 bootstrap.bind(port).get();
                 app.addBoundUserPort(port);
@@ -206,6 +215,40 @@ public class ProxyServerContainer {
                 } else {
                     throw new IllegalStateException("绑定用户端口失败 " + port, e);
                 }
+            }
+        }
+    }
+
+    /**
+     * 绑定 static_file 映射端口：HTTP 管道直接服务服务端本机目录（lan 字段）。
+     */
+    private void bindStaticFilePort(AppContext app, int port, ProxyConfig.PortEntry entry) {
+        ServerBootstrap bootstrap = new ServerBootstrap()
+                .group(bossGroup, workerGroup)
+                .channel(NioServerSocketChannel.class)
+                .childOption(ChannelOption.TCP_NODELAY, true)
+                .childHandler(new ChannelInitializer<SocketChannel>() {
+                    @Override
+                    public void initChannel(SocketChannel ch) {
+                        ChannelPipeline pipeline = ch.pipeline();
+                        pipeline.addFirst(new TrafficMetricsHandler(app));
+                        pipeline.addLast(new HttpServerCodec());
+                        pipeline.addLast(new HttpObjectAggregator(8 * 1024 * 1024));
+                        pipeline.addLast(new StaticFileMappingHandler(entry.lan()));
+                    }
+                });
+        try {
+            bootstrap.bind(port).get();
+            app.addBoundUserPort(port);
+            LOG.info("bind static file port {} (root {})", port, entry.lan());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("绑定静态文件端口失败 " + port, e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof BindException) {
+                LOG.warn("static file port {} already bound, skip", port);
+            } else {
+                throw new IllegalStateException("绑定静态文件端口失败 " + port, e);
             }
         }
     }
@@ -364,6 +407,8 @@ public class ProxyServerContainer {
         app.setWebSslEnabled(webSslEnabled);
         app.setWebSslDomain(webSslDomain);
         ApiDispatcher apiDispatcher = new ApiDispatcher(app);
+        RealtimeBroadcaster realtimeBroadcaster = new RealtimeBroadcaster(app);
+        this.realtimeBroadcaster = realtimeBroadcaster;
         ServerBootstrap webBootstrap = new ServerBootstrap()
                 .group(webBossGroup, webWorkerGroup)
                 .channel(NioServerSocketChannel.class)
@@ -380,6 +425,9 @@ public class ProxyServerContainer {
                         pipeline.addLast(new HttpServerCodec());
                         pipeline.addLast(new HttpObjectAggregator(8 * 1024 * 1024));
                         pipeline.addLast(new ChunkedWriteHandler());
+                        // /ws/realtime 实时推送：握手自动升级，会话鉴权后加入广播组
+                        pipeline.addLast(new WebSocketServerProtocolHandler("/ws/realtime"));
+                        pipeline.addLast(new RealtimeSocketHandler(realtimeBroadcaster, apiDispatcher.sessions()));
                         pipeline.addLast(new WebFrontController(apiDispatcher));
                     }
                 });
@@ -421,7 +469,13 @@ public class ProxyServerContainer {
         }
     }
 
+    /** 控制台实时推送广播器（stop 时关闭广播线程） */
+    private volatile RealtimeBroadcaster realtimeBroadcaster;
+
     public void stop() {
+        if (realtimeBroadcaster != null) {
+            realtimeBroadcaster.stop();
+        }
         bossGroup.shutdownGracefully();
         workerGroup.shutdownGracefully();
         webBossGroup.shutdownGracefully();

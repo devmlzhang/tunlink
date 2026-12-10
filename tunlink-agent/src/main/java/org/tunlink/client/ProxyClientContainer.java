@@ -101,12 +101,32 @@ public class ProxyClientContainer {
                     }
                 });
 
-        // 指令连接：AUTH 认证 + 断开后指数退避重连
+        // 指令连接：AUTH 认证 + 断开后指数退避重连（多服务端地址轮换故障切换）
         cmdConnection = new CmdConnection(proxyBootstrap,
                 props.getStringValue("client.key"),
-                props.getStringValue("server.host", "127.0.0.1"),
-                props.getIntValue("server.port", 4900));
+                CmdConnection.parseServers(props.getStringValue("server.host", "127.0.0.1"),
+                        props.getIntValue("server.port", 4900)));
         cmdConnection.connect();
+
+        startVisitor(props);
+    }
+
+    /**
+     * STCP 访客模式（可选）：visitor.bindPort + visitor.serverKey 同时配置时启动，
+     * 访客本地监听经服务端密钥校验后与提供方隧道配对。
+     */
+    private void startVisitor(AppProperties props) {
+        int bindPort = props.getIntValue("visitor.bindPort", 0);
+        String serverKey = props.getStringValue("visitor.serverKey", "").trim();
+        if (bindPort <= 0 || serverKey.isEmpty()) {
+            return;
+        }
+        String[][] servers = CmdConnection.parseServers(props.getStringValue("server.host", "127.0.0.1"),
+                props.getIntValue("server.port", 4900));
+        String[] first = servers[0];
+        VisitorContainer visitor = new VisitorContainer(first[0], Integer.parseInt(first[1]), serverKey,
+                props.getStringValue("visitor.secretKey", ""), bindPort);
+        visitor.start();
     }
 
     private volatile CmdConnection cmdConnection;

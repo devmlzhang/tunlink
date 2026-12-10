@@ -11,6 +11,9 @@
           <el-menu-item index="/connections">
             <el-icon><Connection /></el-icon><span>连接管理</span>
           </el-menu-item>
+          <el-menu-item index="/accesslog">
+            <el-icon><Tickets /></el-icon><span>访问日志</span>
+          </el-menu-item>
           <el-menu-item index="/topology">
             <el-icon><Share /></el-icon><span>网络拓扑</span>
           </el-menu-item>
@@ -65,7 +68,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Monitor, Setting, Key, DataLine, Bell, Cpu, Connection, Stamp, Lock, Aim, Share, Document, Moon, Sunny } from '@element-plus/icons-vue'
+import { Monitor, Setting, Key, DataLine, Bell, Cpu, Connection, Stamp, Lock, Aim, Share, Document, Moon, Sunny, Tickets } from '@element-plus/icons-vue'
 import { api, clearToken } from '../api'
 import { useTheme } from '../composables/theme'
 

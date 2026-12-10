@@ -117,6 +117,26 @@ export interface EntryStatus {
   webSslDomain?: string
 }
 
+/** ACME 自动证书状态 */
+export interface AcmeStatus {
+  email: string
+  domains: string
+  staging: boolean
+  enabled: boolean
+  issuing: boolean
+  state: 'IDLE' | 'RUNNING' | 'OK' | 'ERROR'
+  message: string
+  lastIssueTime: number
+  expiresAt: number
+  certId: number
+}
+
+export interface AcmeConfigPayload {
+  email: string
+  domains: string
+  staging: boolean
+}
+
 /** 控制台登录会话 */
 export interface SessionInfo {
   token: string
@@ -130,6 +150,17 @@ export interface IpBlockItem {
   ip: string
   note: string
   auto: boolean
+}
+
+/** 连接级审计记录 */
+export interface AuditItem {
+  time: number
+  action: string
+  actor: string
+  sourceIp: string
+  target: string
+  detail: string
+  result: 'accept' | 'deny'
 }
 
 /** 一键诊断结果项 */
@@ -166,17 +197,27 @@ export interface MappingDef {
   enabled?: boolean
   /** http 类型映射的域名 */
   host?: string | null
+  /** stcp 类型映射的访问密钥（其他类型不写盘） */
+  secretKey?: string
   /** 后端健康状态（服务端动态字段，不写盘）：ok / fail / unknown / off */
   health?: string
   healthError?: string | null
   /** 单连接带宽限制 KB/s（上下行各限该值），0 或缺省不限速 */
   speedLimit?: number | null
+  /** 每日流量上限 MB，0 或缺省不限；超限自动断开并拒绝新连接 */
+  quotaDailyMb?: number | null
+  /** 每月流量上限 MB，0 或缺省不限 */
+  quotaMonthlyMb?: number | null
+  /** 当前配额窗口用量（服务端动态字段） */
+  quotaUsage?: { dayBytes: number; monthBytes: number; quotaDailyMb: number; quotaMonthlyMb: number } | null
 }
 
 export interface ClientDef {
   name: string
   clientKey: string
   proxyMappings: MappingDef[]
+  /** 分组标签（管理台筛选/归类用） */
+  tags?: string[]
   status?: number
   /** 客户端连接 IP（在线时动态字段） */
   clientIp?: string
@@ -240,6 +281,21 @@ export interface Metrics {
   timestamp: number
 }
 
+/** 访问日志（连接关闭时落库，保留 30 天） */
+export interface AccessLogItem {
+  time: number
+  clientKey: string
+  port: number
+  type: string
+  host: string
+  lan: string
+  sourceIp: string
+  readBytes: number
+  wroteBytes: number
+  /** 连接持续毫秒 */
+  duration: number
+}
+
 export const api = {
   login: (username: string, password: string) => post<string>('/login', { username, password }),
   logout: () => post('/logout'),
@@ -253,6 +309,8 @@ export const api = {
   connectionsList: () => post<ConnectionInfo[]>('/connections/list'),
   connectionsKick: (clientKey: string, userId: string) =>
     post('/connections/kick', { clientKey, userId }),
+  accessLogList: (limit = 200, clientKey?: string, port?: number | null) =>
+    post<AccessLogItem[]>('/accesslog/list', { limit, clientKey: clientKey || null, port: port ?? null }),
   trafficHistory: (minutes: number, port?: number | null) =>
     post<TrafficRow[]>('/traffic/history', { minutes, port: port ?? null }),
   settingsGet: () => post<Record<string, string>>('/settings/get'),
@@ -263,6 +321,9 @@ export const api = {
   certDelete: (id: number) => post('/certs/delete', { id }),
   certToggle: (id: number, enabled: boolean) => post('/certs/toggle', { id, enabled }),
   entryStatus: () => post<EntryStatus>('/entry/status'),
+  acmeStatus: () => post<AcmeStatus>('/acme/status'),
+  acmeSave: (payload: AcmeConfigPayload) => post('/acme/save', payload),
+  acmeIssue: () => post('/acme/issue', {}),
   rotateKey: (clientKey: string) => post<{ clientKey: string }>('/client/rotateKey', { clientKey }),
   probeLan: (clientKey: string) => post<LanProbeResult[]>('/probe/lan', { clientKey }),
   configSnapshots: () => post<Snapshot[]>('/config/snapshots'),
@@ -275,6 +336,8 @@ export const api = {
   ipblockList: () => post<IpBlockItem[]>('/ipblock/list'),
   ipblockAdd: (ip: string, note?: string) => post('/ipblock/add', { ip, note: note || '' }),
   ipblockRemove: (ip: string) => post('/ipblock/remove', { ip }),
+  auditList: (limit = 100, action = '', result = '') =>
+    post<AuditItem[]>('/audit/list', { limit, action, result }),
   diagnose: () => post<DiagnosticItem[]>('/diagnose'),
   logTail: (lines = 200, keyword = '', level = '') => post<LogTailResult>('/logs/tail', { lines, keyword, level })
 }

@@ -24,17 +24,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.tunlink.server.config.ConfigPushManager;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.handler.BackendSelector;
 import org.tunlink.server.handler.SpeedLimitManager;
 import org.tunlink.server.handler.UdpUpstreamHandler;
+import org.tunlink.server.metrics.AccessLogRecorder;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.AlarmNotifier;
 import org.tunlink.server.metrics.BackendHealth;
 import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.metrics.LatencyProbe;
 import org.tunlink.server.metrics.LogTailService;
 import org.tunlink.server.metrics.MetricsCollector;
+import org.tunlink.server.metrics.QuotaManager;
 import org.tunlink.server.metrics.TrafficSampler;
 import org.tunlink.server.security.IpBlocker;
 import org.tunlink.server.ssl.CertificateStore;
+import org.tunlink.server.ssl.acme.AcmeCertificateManager;
 import org.tunlink.server.store.SqliteStore;
 
 import io.netty.channel.Channel;
@@ -75,7 +80,11 @@ public final class AppContext {
     private final SqliteStore store;
     private final AlarmNotifier alarms;
     private final EventRecorder events;
+    private final AccessLogRecorder accessLog;
+    private final AuditRecorder audit;
+    private final QuotaManager quota;
     private final BackendHealth backendHealth;
+    private final BackendSelector backendSelector;
     private final ProxyChannelManager channels;
     private final SpeedLimitManager speedLimit;
     private final MetricsCollector metrics;
@@ -85,6 +94,7 @@ public final class AppContext {
     private final TrafficSampler trafficSampler;
     private final LatencyProbe latencyProbe;
     private final CertificateStore certs;
+    private final AcmeCertificateManager acme;
     private final LogTailService logTail;
 
     // ---------- 服务器运行时状态（自 ProxyServerContainer 静态字段迁移） ----------
@@ -119,16 +129,26 @@ public final class AppContext {
         this.events = new EventRecorder(this.store, this.alarms);
         this.alarms.init(this.events);
         this.backendHealth = new BackendHealth();
+        this.backendSelector = new BackendSelector();
         this.channels = new ProxyChannelManager(this.config);
         this.speedLimit = new SpeedLimitManager(this.channels);
         this.metrics = new MetricsCollector();
         this.udp = new UdpUpstreamHandler(this.channels, this.config, this.events);
         this.channels.initUdp(this.udp);
+        this.udp.initBackendSelector(this.backendSelector);
+        this.accessLog = new AccessLogRecorder(this.store);
+        this.channels.initAccessLog(this.accessLog);
+        this.audit = new AuditRecorder(this.store);
+        this.quota = new QuotaManager(this.config, this.channels, this.events);
+        this.channels.initQuota(this.quota);
+        this.udp.initQuota(this.quota);
         this.ipBlocker = new IpBlocker(this.store, this.events);
         this.configPush = new ConfigPushManager(this.channels, this.config, this.events);
         this.trafficSampler = new TrafficSampler(this.store, this.metrics);
         this.latencyProbe = new LatencyProbe(this.channels, this.config);
         this.certs = new CertificateStore(this.store, this.events);
+        this.acme = new AcmeCertificateManager(this.store, this.events, this.certs,
+                org.tunlink.common.AppProperties.getInstance().getIntValue("acme.http.port", 80));
         this.logTail = new LogTailService();
     }
 
@@ -154,9 +174,29 @@ public final class AppContext {
         return events;
     }
 
+    /** 访问日志记录器 */
+    public AccessLogRecorder accessLog() {
+        return accessLog;
+    }
+
+    /** 连接级审计记录器 */
+    public AuditRecorder audit() {
+        return audit;
+    }
+
+    /** 每映射流量配额 */
+    public QuotaManager quota() {
+        return quota;
+    }
+
     /** 后端健康状态 */
     public BackendHealth backendHealth() {
         return backendHealth;
+    }
+
+    /** 多后端负载均衡选择器 */
+    public BackendSelector backendSelector() {
+        return backendSelector;
     }
 
     /** 通道管理 */
@@ -202,6 +242,11 @@ public final class AppContext {
     /** HTTPS 证书管理 */
     public CertificateStore certs() {
         return certs;
+    }
+
+    /** ACME 自动证书 */
+    public AcmeCertificateManager acme() {
+        return acme;
     }
 
     /** 日志在线查看 */

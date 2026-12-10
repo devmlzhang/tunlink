@@ -16,10 +16,12 @@
 
 package org.tunlink.server.web.controller;
 
+import java.util.List;
 import java.util.Map;
 
 import org.tunlink.common.Json;
 import org.tunlink.server.AppContext;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.web.ApiRequests;
 import org.tunlink.server.web.ApiResponse;
 import org.tunlink.server.web.RouteRegistry;
@@ -29,9 +31,9 @@ import com.google.gson.reflect.TypeToken;
 import io.netty.handler.codec.http.FullHttpRequest;
 
 /**
- * IP 封禁管理 controller：封禁列表/手动封禁/解封。
+ * 安全管理 controller：IP 封禁列表/手动封禁/解封，连接级审计查询。
  *
- * <p>路由：/ipblock/list、/ipblock/add、/ipblock/remove。
+ * <p>路由：/ipblock/list、/ipblock/add、/ipblock/remove、/audit/list。
  *
  */
 public class SecurityController {
@@ -48,6 +50,18 @@ public class SecurityController {
         registry.register("/ipblock/list", req -> ApiResponse.okData(app.ipBlocker().list()));
         registry.register("/ipblock/add", this::handleIpBlockAdd);
         registry.register("/ipblock/remove", this::handleIpBlockRemove);
+        // 连接级审计查询
+        registry.register("/audit/list", this::handleAuditList);
+    }
+
+    /** 审计查询：body {limit, action(前缀), result} */
+    private ApiResponse handleAuditList(FullHttpRequest request) {
+        Map<String, Object> params = Json.fromJson(ApiRequests.body(request),
+                new TypeToken<Map<String, Object>>() { }.getType());
+        int limit = params != null && params.get("limit") instanceof Number n ? n.intValue() : 100;
+        String action = params != null && params.get("action") instanceof String s ? s : "";
+        String result = params != null && params.get("result") instanceof String s ? s : "";
+        return ApiResponse.okData(app.audit().list(limit, action, result));
     }
 
     /** 手动封禁 IP：body {"ip":"...","note":"..."} */
@@ -59,6 +73,8 @@ public class SecurityController {
         }
         String note = params.get("note") instanceof String s ? s : "";
         app.ipBlocker().addManual(ip.trim(), note);
+        app.audit().record("op.security", "admin", ApiRequests.currentIp(), ip.trim(),
+                "手动封禁" + (note.isEmpty() ? "" : "：" + note), AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("已封禁");
     }
 
@@ -70,6 +86,8 @@ public class SecurityController {
             return ApiResponse.invalidParams("缺少 IP");
         }
         app.ipBlocker().remove(ip.trim());
+        app.audit().record("op.security", "admin", ApiRequests.currentIp(), ip.trim(),
+                "解封", AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("已解封");
     }
 }

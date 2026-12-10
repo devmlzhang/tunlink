@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 import org.tunlink.protocol.MessageType;
 import org.tunlink.protocol.ProxyConstants;
 import org.tunlink.protocol.ProxyMessage;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.EventRecorder;
 
 import io.netty.buffer.ByteBuf;
@@ -106,10 +107,103 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
     private void handleTransferMessage(ChannelHandlerContext ctx, ProxyMessage proxyMessage) {
         Channel userChannel = ctx.channel().attr(ProxyConstants.NEXT_CHANNEL).get();
         if (userChannel != null) {
-            ByteBuf buf = ctx.alloc().buffer(proxyMessage.data().length);
-            buf.writeBytes(proxyMessage.data());
-            app.channels().countUserWrite(userChannel, proxyMessage.data().length);
-            userChannel.writeAndFlush(buf);
+            if (ctx.channel().attr(ProxyConstants.STCP_VISITOR).get() != null) {
+                // 访客 -> 提供方数据通道：提供方管道解码帧，须包装为标准 TRANSFER 帧
+                ctx.channel().writeAndFlush(ProxyMessage.transfer(0,
+                        ctx.channel().attr(ProxyConstants.USER_ID).get(), proxyMessage.data()));
+            } else if (userChannel.attr(ProxyConstants.STCP_VISITOR).get() != null) {
+                // 提供方 -> 访客通道：访客侧解码帧，须包装为标准 TRANSFER 帧
+                // （普通用户通道为裸字节管道，直接写原始数据）
+                userChannel.writeAndFlush(ProxyMessage.transfer(0,
+                        userChannel.attr(ProxyConstants.USER_ID).get(), proxyMessage.data()));
+            } else {
+                ByteBuf buf = ctx.alloc().buffer(proxyMessage.data().length);
+                buf.writeBytes(proxyMessage.data());
+                app.channels().countUserWrite(userChannel, proxyMessage.data().length);
+                userChannel.writeAndFlush(buf);
+            }
+            return;
+        }
+        // STCP 访客通道绑定前到达的访客数据：缓冲待绑定后冲刷（上限 4MB 防滥用）
+        if (ctx.channel().attr(ProxyConstants.STCP_VISITOR).get() != null) {
+            java.util.List<byte[]> pending = ctx.channel().attr(ProxyConstants.STCP_PENDING).get();
+            if (pending == null) {
+                pending = new java.util.ArrayList<>();
+                ctx.channel().attr(ProxyConstants.STCP_PENDING).set(pending);
+            }
+            if (pending.stream().mapToLong(b -> b.length).sum() + proxyMessage.data().length <= 4 * 1024 * 1024) {
+                pending.add(proxyMessage.data());
+            } else {
+                LOG.warn("stcp pending buffer overflow, close {}", ctx.channel());
+                ctx.channel().close();
+            }
+        }
+    }
+
+    /**
+     * STCP 访客建连：uri 三段格式 userId@clientKey@secretKey。
+     * 校验密钥匹配提供方的 stcp 映射后，把访客连接注册为用户通道并向提供方发 CONNECT(lan)；
+     * 访客通道绑定前收到的数据由 {@link #handleTransferMessage} 缓冲。
+     */
+    private void handleStcpConnect(ChannelHandlerContext ctx, String[] tokens) {
+        String userId = tokens[0];
+        String serverKey = tokens[1];
+        String secretKey = tokens[2];
+        ctx.channel().attr(ProxyConstants.STCP_VISITOR).set(Boolean.TRUE);
+
+        String lan = app.config().matchStcpLan(serverKey, secretKey);
+        if (lan == null) {
+            LOG.warn("stcp connect rejected: no matching mapping for clientKey {}, {}",
+                    serverKey, ctx.channel());
+            app.audit().record("conn.stcp", serverKey,
+                    app.channels().channelRemoteIp(ctx.channel()), "userId " + userId,
+                    "secretKey 校验失败", AuditRecorder.RESULT_DENY);
+            app.events().warn(EventRecorder.TYPE_SECURITY, serverKey,
+                    "STCP 访客连接被拒绝：secretKey 校验失败（userId " + userId + "）");
+            ctx.channel().close();
+            return;
+        }
+        Channel cmdChannel = app.channels().getCmdChannel(serverKey);
+        if (cmdChannel == null) {
+            LOG.warn("stcp connect rejected: provider offline, clientKey {}", serverKey);
+            app.audit().record("conn.stcp", serverKey,
+                    app.channels().channelRemoteIp(ctx.channel()), "userId " + userId,
+                    "提供方客户端离线", AuditRecorder.RESULT_DENY);
+            app.events().warn(EventRecorder.TYPE_TUNNEL, serverKey,
+                    "STCP 访客连接失败：提供方客户端离线");
+            ctx.channel().close();
+            return;
+        }
+
+        // 访客连接注册为提供方的用户通道（后续 TRANSFER/DISCONNECT 流转与普通用户通道一致）
+        ctx.channel().attr(ProxyConstants.CLIENT_KEY).set(serverKey);
+        ctx.channel().config().setOption(ChannelOption.AUTO_READ, false);
+        app.channels().addUserChannelToCmdChannel(cmdChannel, userId, ctx.channel(), lan);
+        cmdChannel.writeAndFlush(new ProxyMessage(ProxyMessage.TYPE_CONNECT, 0, userId,
+                lan.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        app.audit().record("conn.stcp", serverKey, app.channels().channelRemoteIp(ctx.channel()),
+                "userId " + userId, "配对成功，转发到 " + lan, AuditRecorder.RESULT_ACCEPT);
+        LOG.debug("stcp visitor routed, userId {}, clientKey {}, lan {}", userId, serverKey, lan);
+    }
+
+    /**
+     * STCP 访客通道断开：从提供方注销用户连接、传播 DISCONNECT 并关闭绑定的数据通道。
+     */
+    private void handleStcpVisitorInactive(ChannelHandlerContext ctx) {
+        String clientKey = ctx.channel().attr(ProxyConstants.CLIENT_KEY).get();
+        String userId = ctx.channel().attr(ProxyConstants.USER_ID).get();
+        if (clientKey != null && userId != null) {
+            Channel cmdChannel = app.channels().getCmdChannel(clientKey);
+            if (cmdChannel != null) {
+                app.channels().removeUserChannelFromCmdChannel(cmdChannel, userId);
+                if (cmdChannel.isActive()) {
+                    cmdChannel.writeAndFlush(ProxyMessage.disconnect(0, userId));
+                }
+            }
+        }
+        Channel bound = ctx.channel().attr(ProxyConstants.NEXT_CHANNEL).get();
+        if (bound != null && bound.isActive()) {
+            bound.close();
         }
     }
 
@@ -128,6 +222,10 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
                     app.backendHealth().markFail(port, "客户端连接真实服务器失败");
                 }
                 String lan = app.channels().getUserChannelRequestLanInfo(userChannel);
+                if (lan != null && !lan.isEmpty()) {
+                    // 多后端：按请求 lan 剔除故障后端（单后端无副作用）
+                    app.backendSelector().markFail(lan.replace(ProxyConstants.LAN_INFO_UDP_PREFIX, ""));
+                }
                 String target = lan == null || lan.isEmpty() ? targetLan(port) : lan;
                 app.events().error(EventRecorder.TYPE_TUNNEL, ownKey,
                         "穿透失败：客户端连接内网真实服务器 " + (target.isEmpty() ? "未知目标" : target) + " 失败");
@@ -148,6 +246,13 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
                 cmdChannel, ctx.channel().attr(ProxyConstants.USER_ID).get());
         if (userChannel != null) {
             userChannel.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE);
+            if (ctx.channel().attr(ProxyConstants.STCP_VISITOR).get() != null) {
+                // STCP 访客主动断开：额外通知提供方清理后端连接并归还数据通道
+                if (cmdChannel.isActive()) {
+                    cmdChannel.writeAndFlush(ProxyMessage.disconnect(0,
+                            ctx.channel().attr(ProxyConstants.USER_ID).get()));
+                }
+            }
             ctx.channel().attr(ProxyConstants.NEXT_CHANNEL).remove();
             ctx.channel().attr(ProxyConstants.CLIENT_KEY).remove();
             ctx.channel().attr(ProxyConstants.USER_ID).remove();
@@ -172,6 +277,10 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
         }
 
         String[] tokens = uri.split(ProxyConstants.CONNECT_URI_SEPARATOR);
+        if (tokens.length == 3) {
+            handleStcpConnect(ctx, tokens);
+            return;
+        }
         if (tokens.length != 2) {
             LOG.warn("ConnectMessage: error uri {}, close {}", uri, ctx.channel());
             ctx.channel().close();
@@ -199,8 +308,20 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
             if (port > 0) {
                 app.backendHealth().markOk(port);
             }
+            String boundLan = app.channels().getUserChannelRequestLanInfo(userChannel);
+            if (boundLan != null && !boundLan.isEmpty()) {
+                app.backendSelector().markOk(boundLan.replace(ProxyConstants.LAN_INFO_UDP_PREFIX, ""));
+            }
             // 通知用户侧处理器数据通道已绑定（VhostHandler 依赖此事件冲刷缓冲）
             userChannel.pipeline().fireUserEventTriggered(ProxyConstants.NEXT_CHANNEL_BOUND_EVENT);
+            // STCP 访客通道：冲刷绑定前缓冲的访客数据给提供方数据通道
+            java.util.List<byte[]> pending = userChannel.attr(ProxyConstants.STCP_PENDING).get();
+            if (pending != null) {
+                userChannel.attr(ProxyConstants.STCP_PENDING).set(null);
+                for (byte[] bytes : pending) {
+                    ctx.channel().writeAndFlush(ProxyMessage.transfer(0, tokens[0], bytes));
+                }
+            }
         } else {
             LOG.warn("ConnectMessage: user channel not found {}, {}", tokens[0], tokens[1]);
             app.events().warn(EventRecorder.TYPE_TUNNEL, tokens[1],
@@ -250,6 +371,8 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
         if (protocolVersion < ProxyConstants.MIN_PROTOCOL_VERSION) {
             LOG.warn("auth rejected, protocol version {} too low, key {}, {}",
                     protocolVersion, clientKey, ctx.channel());
+            app.audit().record("auth.client", clientKey, remoteIp, "",
+                    "协议版本过低（v" + protocolVersion + "）", AuditRecorder.RESULT_DENY);
             app.events().warn(EventRecorder.TYPE_CLIENT, clientKey,
                     "客户端认证被拒绝：协议版本 v" + protocolVersion
                             + " 过低（服务端最低支持 v" + ProxyConstants.MIN_PROTOCOL_VERSION + "，来自 " + remoteIp + "）");
@@ -262,6 +385,8 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
         List<Integer> ports = app.config().getClientInetPorts(clientKey);
         if (ports == null) {
             LOG.info("error clientKey {}, {}", clientKey, ctx.channel());
+            app.audit().record("auth.client", clientKey, remoteIp, "",
+                    "clientKey 不存在", AuditRecorder.RESULT_DENY);
             app.events().warn(EventRecorder.TYPE_CLIENT, clientKey,
                     "客户端认证失败：clientKey 不存在（来自 " + remoteIp + "）");
             app.ipBlocker().recordFail(remoteIp);
@@ -272,6 +397,8 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
         Channel channel = app.channels().getCmdChannel(clientKey);
         if (channel != null) {
             LOG.warn("exist channel for key {}, reject {}", clientKey, ctx.channel());
+            app.audit().record("auth.client", clientKey, remoteIp, "",
+                    "重复认证（该密钥已有在线连接）", AuditRecorder.RESULT_DENY);
             app.events().warn(EventRecorder.TYPE_CLIENT, clientKey,
                     "客户端重复认证被拒绝：该密钥已有在线连接（来自 " + remoteIp + "）");
             ctx.channel().close();
@@ -285,6 +412,8 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
         app.events().info(EventRecorder.TYPE_CLIENT, clientKey,
                 "客户端上线：" + remoteIp + "，绑定 " + ports.size() + " 个端口（版本 " + clientVersion
                         + "，协议 v" + protocolVersion + "）");
+        app.audit().record("auth.client", clientKey, remoteIp, "",
+                "上线，绑定 " + ports.size() + " 个端口（" + clientVersion + "）", AuditRecorder.RESULT_ACCEPT);
         // 在线下发：向刚上线的客户端推送生效映射清单
         app.configPush().pushTo(clientKey);
     }
@@ -300,6 +429,12 @@ public class CmdChannelHandler extends SimpleChannelInboundHandler<ProxyMessage>
 
     @Override
     public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+        // STCP 访客通道：独立清理路径（注册为用户通道，非普通数据通道/指令通道）
+        if (ctx.channel().attr(ProxyConstants.STCP_VISITOR).get() != null) {
+            handleStcpVisitorInactive(ctx);
+            super.channelInactive(ctx);
+            return;
+        }
         Channel userChannel = ctx.channel().attr(ProxyConstants.NEXT_CHANNEL).get();
         if (userChannel != null && userChannel.isActive()) {
             // 数据通道断开：清理映射并关闭用户连接

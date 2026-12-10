@@ -85,6 +85,45 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <el-card shadow="never" class="card">
+      <template #header>
+        <div class="audit-head">
+          <span>连接与操作审计（{{ audit.length }}）</span>
+          <div class="audit-filters">
+            <el-select v-model="auditAction" style="width: 150px" @change="loadAudit">
+              <el-option label="全部类型" value="" />
+              <el-option label="用户连接" value="conn." />
+              <el-option label="认证/登录" value="auth." />
+              <el-option label="管理操作" value="op." />
+            </el-select>
+            <el-select v-model="auditResult" style="width: 110px" @change="loadAudit">
+              <el-option label="全部结果" value="" />
+              <el-option label="仅拒绝" value="deny" />
+              <el-option label="仅放行" value="accept" />
+            </el-select>
+          </div>
+        </div>
+      </template>
+      <el-table :data="audit" size="small" v-loading="auditLoading">
+        <el-table-column label="时间" width="170">
+          <template #default="{ row }">{{ new Date(row.time).toLocaleString() }}</template>
+        </el-table-column>
+        <el-table-column prop="action" label="类型" width="110" />
+        <el-table-column label="结果" width="80">
+          <template #default="{ row }">
+            <el-tag :type="row.result === 'accept' ? 'success' : 'danger'" size="small">
+              {{ row.result === 'accept' ? '放行' : '拒绝' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="actor" label="操作者" width="120" show-overflow-tooltip />
+        <el-table-column prop="sourceIp" label="来源 IP" width="130" />
+        <el-table-column prop="target" label="对象" width="150" show-overflow-tooltip />
+        <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
+      </el-table>
+      <el-empty v-if="audit.length === 0" description="暂无审计记录（连接访问、客户端认证与管理操作会自动记录）" />
+    </el-card>
   </Layout>
 </template>
 
@@ -93,7 +132,7 @@ import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import Layout from './Layout.vue'
-import { api, getToken, type IpBlockItem, type SessionInfo } from '../api'
+import { api, getToken, type AuditItem, type IpBlockItem, type SessionInfo } from '../api'
 
 const pwd = reactive({ old: '', new1: '', new2: '' })
 const changing = ref(false)
@@ -102,6 +141,10 @@ const webSsl = ref<{ type: 'success' | 'warning' | 'info'; title: string; desc: 
 const blocks = ref<IpBlockItem[]>([])
 const blockIp = ref('')
 const blockNote = ref('')
+const audit = ref<AuditItem[]>([])
+const auditAction = ref('')
+const auditResult = ref('')
+const auditLoading = ref(false)
 const currentToken = getToken()
 let timer: number | undefined
 
@@ -159,10 +202,21 @@ async function removeBlock(row: IpBlockItem) {
   }
 }
 
+async function loadAudit() {
+  auditLoading.value = true
+  try {
+    const resp = await api.auditList(100, auditAction.value, auditResult.value)
+    if (resp.code === 20000) audit.value = resp.data || []
+  } finally {
+    auditLoading.value = false
+  }
+}
+
 async function load() {
   const [s, b] = await Promise.all([api.sessionsList(), api.ipblockList()])
   if (s.code === 20000) sessions.value = s.data || []
   if (b.code === 20000) blocks.value = b.data || []
+  loadAudit()
   try {
     const resp = await api.entryStatus()
     if (resp.code === 20000) {
@@ -191,4 +245,6 @@ onUnmounted(() => timer && clearInterval(timer))
 .card { margin-bottom: 16px; }
 .hint { margin-left: 12px; color: #a6adba; font-size: 12px; }
 .block-add { display: flex; align-items: center; }
+.audit-head { display: flex; justify-content: space-between; align-items: center; }
+.audit-filters { display: flex; gap: 8px; }
 </style>

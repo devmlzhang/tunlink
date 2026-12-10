@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif">
+  <defs>
+    <linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1322"/>
+      <stop offset="0.55" stop-color="#0d1930"/>
+      <stop offset="1" stop-color="#0a1226"/>
+    </linearGradient>
+    <linearGradient id="tealG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="lineG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0d9488"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="capsG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#134e4a"/>
+      <stop offset="1" stop-color="#115e59"/>
+    </linearGradient>
+    <radialGradient id="gl1" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#14b8a6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#14b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gl2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M34 0H0V34" fill="none" stroke="#1e2c47" stroke-width="1"/>
+    </pattern>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="mA" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="mB" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <!-- ===== 背景 ===== -->
+  <rect width="1440" height="900" fill="url(#bgG)"/>
+  <rect width="1440" height="900" fill="url(#grid)" opacity="0.45"/>
+  <circle cx="280" cy="230" r="330" fill="url(#gl1)"/>
+  <circle cx="1230" cy="640" r="360" fill="url(#gl2)"/>
+
+  <!-- ===== 标题 ===== -->
+  <rect x="548" y="28" width="44" height="44" rx="12" fill="url(#tealG)" filter="url(#ds)"/>
+  <path d="M560 58l10-16 6 8 6-12" fill="none" stroke="#04211e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="612" y="58" font-size="26" font-weight="700" fill="#f1f6fd">Tunlink 部署架构图</text>
+  <text x="720" y="92" text-anchor="middle" font-size="13" fill="#7f93b0">一条加密隧道，把内网服务安全地发布到公网 · TCP / UDP / HTTP / 静态文件 / STCP</text>
+
+  <!-- ===== 访客层 ===== -->
+  <g filter="url(#ds)">
+    <rect x="110" y="128" width="250" height="64" rx="14" fill="#152238" stroke="#2c3d5c"/>
+    <rect x="425" y="128" width="250" height="64" rx="14" fill="#152238" stroke="#2c3d5c"/>
+    <rect x="740" y="128" width="250" height="64" rx="14" fill="#152238" stroke="#2c3d5c"/>
+    <rect x="1055" y="128" width="250" height="64" rx="14" fill="#152238" stroke="#2c3d5c"/>
+  </g>
+  <g>
+    <circle cx="140" cy="160" r="12" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <path d="M133 176a11 11 0 0 1 14 0" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <text x="162" y="157" font-size="12.5" font-weight="600" fill="#dbe7f5">网站访客</text>
+    <text x="162" y="176" font-size="10" fill="#8fa3bf">浏览器 → 8080 / 443</text>
+
+    <rect x="450" y="150" width="24" height="18" rx="4" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <path d="M454 156h16M454 161h10" stroke="#7f93b0" stroke-width="2"/>
+    <text x="484" y="157" font-size="12.5" font-weight="600" fill="#dbe7f5">API 调用方</text>
+    <text x="484" y="176" font-size="10" fill="#8fa3bf">curl / 客户端 → 18180 等</text>
+
+    <circle cx="770" cy="158" r="8" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <path d="M762 158h16M770 150v16" stroke="#7f93b0" stroke-width="1.6"/>
+    <circle cx="770" cy="158" r="3.5" fill="#7f93b0"/>
+    <text x="792" y="157" font-size="12.5" font-weight="600" fill="#dbe7f5">Prometheus</text>
+    <text x="792" y="176" font-size="10" fill="#8fa3bf">定时抓取 GET /metrics</text>
+
+    <circle cx="1085" cy="160" r="12" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <path d="M1078 176a11 11 0 0 1 14 0" fill="none" stroke="#7f93b0" stroke-width="2"/>
+    <path d="M1081 158h8M1081 162h5" stroke="#7f93b0" stroke-width="1.6"/>
+    <text x="1107" y="157" font-size="12.5" font-weight="600" fill="#dbe7f5">管理员</text>
+    <text x="1107" y="176" font-size="10" fill="#8fa3bf">登录 WEB 控制台 :8090</text>
+  </g>
+
+  <!-- 访客连线到公网服务器 -->
+  <g stroke="#fbbf24" stroke-width="1.8" fill="none" filter="url(#glow)">
+    <path d="M235 192 C235 226 700 216 700 250" stroke-dasharray="5 5" marker-end="url(#mB)"/>
+    <path d="M550 192 C550 228 980 214 980 250" stroke-dasharray="5 5" marker-end="url(#mB)"/>
+    <path d="M865 192 C865 224 1130 212 1130 250" stroke-dasharray="5 5" marker-end="url(#mB)"/>
+    <path d="M1180 192 C1180 222 1268 214 1268 250" stroke-dasharray="5 5" marker-end="url(#mB)"/>
+  </g>
+  <g font-size="10" fill="#d8a012">
+    <text x="300" y="226">域名映射 / HTTPS(SNI)</text>
+    <text x="640" y="230">TCP / UDP 服务端口</text>
+    <text x="940" y="228">GET /metrics</text>
+    <text x="1230" y="226">管理台 HTTPS</text>
+  </g>
+
+  <!-- ===== 公网服务器面板 ===== -->
+  <rect x="620" y="250" width="740" height="570" rx="18" fill="#111d33" stroke="#2c3d5c" filter="url(#ds)"/>
+  <rect x="620" y="250" width="740" height="52" rx="18" fill="#16263f"/>
+  <text x="650" y="283" font-size="15" font-weight="700" fill="#f1f6fd">公网服务器（云主机 / VPS）</text>
+  <rect x="1218" y="266" width="118" height="24" rx="12" fill="#1b2b46" stroke="#2c3d5c"/>
+  <circle cx="1236" cy="278" r="4" fill="#2dd4bf"/>
+  <text x="1248" y="282" font-size="10.5" fill="#8fa3bf">防火墙放行端口</text>
+
+  <!-- 端口卡片 2x3 -->
+  <g>
+    <rect x="650" y="322" width="320" height="72" rx="12" fill="#14233c" stroke="#14b8a6" stroke-width="1.5" filter="url(#glow)"/>
+    <rect x="666" y="340" width="20" height="20" rx="6" fill="none" stroke="#2dd4bf" stroke-width="1.6"/>
+    <path d="M670 352l4-6 3 4 5-8" fill="none" stroke="#2dd4bf" stroke-width="1.6"/>
+    <text x="698" y="346" font-size="13" font-weight="700" fill="#2dd4bf">4900 / 4993 · 隧道端口</text>
+    <text x="698" y="364" font-size="10.5" fill="#8fa3bf">客户端通信（指令 + 数据通道）</text>
+    <text x="698" y="380" font-size="10.5" fill="#8fa3bf">4993 走 SSL（JKS 证书，可替换）</text>
+
+    <rect x="1010" y="322" width="320" height="72" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <rect x="1026" y="340" width="20" height="20" rx="6" fill="none" stroke="#7f93b0" stroke-width="1.6"/>
+    <rect x="1029" y="344" width="14" height="9" rx="2" fill="none" stroke="#7f93b0" stroke-width="1.4"/>
+    <path d="M1032 357h8" stroke="#7f93b0" stroke-width="1.4"/>
+    <text x="1058" y="346" font-size="13" font-weight="700" fill="#7ee0d6">8090 · WEB 控制台</text>
+    <text x="1058" y="364" font-size="10.5" fill="#8fa3bf">Vue3 管理台（前后端一体）</text>
+    <text x="1058" y="380" font-size="10.5" fill="#8fa3bf">Prometheus /metrics · 可选管理台 HTTPS</text>
+
+    <rect x="650" y="410" width="320" height="72" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="676" cy="442" r="10" fill="none" stroke="#7f93b0" stroke-width="1.6"/>
+    <ellipse cx="676" cy="442" rx="4.5" ry="10" fill="none" stroke="#7f93b0" stroke-width="1.2"/>
+    <path d="M666 442h20" stroke="#7f93b0" stroke-width="1.2"/>
+    <text x="698" y="434" font-size="13" font-weight="700" fill="#7ee0d6">8080 · vhost HTTP 共享入口</text>
+    <text x="698" y="452" font-size="10.5" fill="#8fa3bf">按 Host 头路由多个域名映射</text>
+    <text x="698" y="468" font-size="10.5" fill="#8fa3bf">注入 X-Forwarded-For / X-Real-IP</text>
+
+    <rect x="1010" y="410" width="320" height="72" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <rect x="1028" y="434" width="16" height="12" rx="3" fill="none" stroke="#7f93b0" stroke-width="1.6"/>
+    <path d="M1031 434v-3a5 5 0 0 1 10 0v3" fill="none" stroke="#7f93b0" stroke-width="1.6"/>
+    <text x="1058" y="434" font-size="13" font-weight="700" fill="#7ee0d6">443 · HTTPS 统一入口（SNI）</text>
+    <text x="1058" y="452" font-size="10.5" fill="#8fa3bf">证书上传 / ACME 自动签发续期</text>
+    <text x="1058" y="468" font-size="10.5" fill="#8fa3bf">全部 HTTPS 域名共享一个端口</text>
+
+    <rect x="650" y="498" width="320" height="72" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <path d="M664 448h10M674 444v8M682 440v16" stroke="#7f93b0" stroke-width="1.6" transform="translate(0,50)"/>
+    <text x="698" y="522" font-size="13" font-weight="700" fill="#7ee0d6">18180 等 · 对外服务端口</text>
+    <text x="698" y="540" font-size="10.5" fill="#8fa3bf">每个 TCP / UDP 映射一个端口</text>
+    <text x="698" y="556" font-size="10.5" fill="#8fa3bf">端口段展开 / IP 白名单 / 限速 / 流量配额</text>
+
+    <rect x="1010" y="498" width="320" height="72" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <path d="M1028 534h10v8h-10zM1038 538h4M1042 538v4" fill="none" stroke="#7f93b0" stroke-width="1.4"/>
+    <circle cx="1032" cy="522" r="3" fill="none" stroke="#7f93b0" stroke-width="1.4"/>
+    <text x="1058" y="522" font-size="13" font-weight="700" fill="#7ee0d6">static_file / stcp</text>
+    <text x="1058" y="540" font-size="10.5" fill="#8fa3bf">静态文件：服务端目录直接对外服务</text>
+    <text x="1058" y="556" font-size="10.5" fill="#8fa3bf">stcp：不开公网端口，凭密钥配对</text>
+  </g>
+
+  <!-- 持久化 -->
+  <rect x="650" y="586" width="680" height="82" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+  <g transform="translate(672,606)">
+    <ellipse cx="12" cy="0" rx="12" ry="4.5" fill="none" stroke="#2dd4bf" stroke-width="1.5"/>
+    <path d="M0 0v16c0 2.5 5.4 4.5 12 4.5s12-2 12-4.5V0" fill="none" stroke="#2dd4bf" stroke-width="1.5"/>
+    <path d="M0 8c0 2.5 5.4 4.5 12 4.5s12-2 12-4.5" fill="none" stroke="#2dd4bf" stroke-width="1.5"/>
+  </g>
+  <text x="712" y="612" font-size="12" font-weight="700" fill="#dbe7f5">SQLite 单文件持久化（免装数据库服务）</text>
+  <text x="712" y="632" font-size="10.5" fill="#8fa3bf">~/.tunlink/tunlink.db：事件日志 / 流量历史 / 配置快照 / 系统设置 / 证书</text>
+  <text x="712" y="650" font-size="10.5" fill="#8fa3bf">~/.tunlink/config.json：客户端映射配置（控制台在线编辑，保存即生效）</text>
+
+  <!-- 运维能力 chips -->
+  <g font-size="10.5">
+    <rect x="650" y="684" width="158" height="34" rx="17" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="668" cy="701" r="4" fill="#2dd4bf"/><text x="680" y="705" fill="#a9bad2">WebSocket 实时推送</text>
+    <rect x="822" y="684" width="158" height="34" rx="17" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="840" cy="701" r="4" fill="#22a55f"/><text x="852" y="705" fill="#a9bad2">一键诊断 · 延迟探测</text>
+    <rect x="994" y="684" width="158" height="34" rx="17" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="1012" cy="701" r="4" fill="#fbbf24"/><text x="1024" y="705" fill="#a9bad2">Webhook 告警</text>
+    <rect x="1166" y="684" width="164" height="34" rx="17" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="1184" cy="701" r="4" fill="#3b82f6"/><text x="1196" y="705" fill="#a9bad2">密钥在线轮换</text>
+  </g>
+  <text x="650" y="752" font-size="10.5" fill="#5f7291">事件：客户端上下线 / 穿透失败 / 白名单拒绝 / 证书加载失败 · 保留 30 天，5s 自动刷新</text>
+  <text x="650" y="772" font-size="10.5" fill="#5f7291">流量统计：按端口读写 · ECharts 趋势（10s 采样，保留 7 天）· 配置快照 20 份可回滚</text>
+  <text x="650" y="792" font-size="10.5" fill="#5f7291">安全内建：登录防爆破 / IP 封禁 / IP 白名单 / 管理台 HTTPS / 演示证书一键替换</text>
+
+  <!-- ===== 内网机器面板 ===== -->
+  <rect x="80" y="250" width="360" height="520" rx="18" fill="#111d33" stroke="#2c3d5c" filter="url(#ds)"/>
+  <rect x="80" y="250" width="360" height="52" rx="18" fill="#16263f"/>
+  <path d="M100 286l12-10 12 10M104 284v12h16v-12" fill="none" stroke="#8fa3bf" stroke-width="1.8"/>
+  <text x="136" y="283" font-size="15" font-weight="700" fill="#f1f6fd">内网机器（NAT 后）</text>
+  <rect x="310" y="266" width="106" height="24" rx="12" fill="#1b2b46" stroke="#2c3d5c"/>
+  <text x="322" y="282" font-size="10.5" fill="#8fa3bf">零入站端口</text>
+
+  <!-- agent -->
+  <rect x="110" y="320" width="300" height="88" rx="12" fill="#14233c" stroke="#14b8a6" stroke-width="1.5" filter="url(#glow)"/>
+  <rect x="126" y="338" width="22" height="18" rx="4" fill="none" stroke="#2dd4bf" stroke-width="1.6"/>
+  <path d="M130 343l4 4-4 4M137 351h6" stroke="#2dd4bf" stroke-width="1.6" fill="none"/>
+  <text x="160" y="346" font-size="14" font-weight="700" fill="#2dd4bf">tunlink-agent</text>
+  <text x="160" y="366" font-size="10.5" fill="#8fa3bf">指令连接 + 数据通道池</text>
+  <text x="160" y="384" font-size="10.5" fill="#8fa3bf">断线重连 / 多服务端故障切换 / 密钥在线轮换</text>
+  <text x="126" y="400" font-size="10" fill="#5f7291" font-family="Menlo,monospace">conf/config.properties · client.key=…</text>
+
+  <!-- 干线：服务 → agent -->
+  <path d="M260 446V412" stroke="#14b8a6" stroke-width="2" marker-end="url(#mA)" fill="none"/>
+
+  <!-- 真实服务 -->
+  <g>
+    <rect x="110" y="446" width="300" height="52" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="134" cy="472" r="10" fill="none" stroke="#22a55f" stroke-width="1.6"/>
+    <ellipse cx="134" cy="472" rx="4.5" ry="10" fill="none" stroke="#22a55f" stroke-width="1.1"/>
+    <text x="156" y="468" font-size="12" font-weight="600" fill="#dbe7f5">Web 服务</text>
+    <text x="156" y="486" font-size="10.5" fill="#8fa3bf" font-family="Menlo,monospace">192.168.1.99:80</text>
+
+    <rect x="110" y="510" width="300" height="52" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="134" cy="536" r="6" fill="none" stroke="#22a55f" stroke-width="1.6"/>
+    <circle cx="134" cy="536" r="2.5" fill="none" stroke="#22a55f" stroke-width="1.2"/>
+    <path d="M134 530v-4M134 546v-4M128 536h-4M144 536h-4" stroke="#22a55f" stroke-width="1.2"/>
+    <text x="156" y="532" font-size="12" font-weight="600" fill="#dbe7f5">应用后端</text>
+    <text x="156" y="550" font-size="10.5" fill="#8fa3bf" font-family="Menlo,monospace">192.168.1.100:8080</text>
+
+    <rect x="110" y="574" width="300" height="52" rx="12" fill="#14233c" stroke="#2c3d5c"/>
+    <rect x="126" y="592" width="18" height="14" rx="3" fill="none" stroke="#22a55f" stroke-width="1.6"/>
+    <path d="M129 596h5v3h-5zM136 600h5" stroke="#22a55f" stroke-width="1.2" fill="none"/>
+    <text x="156" y="596" font-size="12" font-weight="600" fill="#dbe7f5">SSH / 数据库 / NAS</text>
+    <text x="156" y="614" font-size="10.5" fill="#8fa3bf" font-family="Menlo,monospace">192.168.1.99:22 · :3306 …</text>
+  </g>
+  <text x="260" y="656" text-anchor="middle" font-size="10.5" fill="#5f7291">真实服务无需公网 IP · agent 主动出站连接服务端</text>
+  <text x="260" y="674" text-anchor="middle" font-size="10.5" fill="#5f7291">STCP 访客模式：本地应用 → 127.0.0.1:18022 → 三段 CONNECT 配对</text>
+
+  <!-- 底部能力 -->
+  <g font-size="10.5">
+    <rect x="110" y="696" width="140" height="30" rx="15" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="128" cy="711" r="4" fill="#2dd4bf"/><text x="140" y="715" fill="#a9bad2">配置在线下发</text>
+    <rect x="266" y="696" width="144" height="30" rx="15" fill="#14233c" stroke="#2c3d5c"/>
+    <circle cx="284" cy="711" r="4" fill="#3b82f6"/><text x="296" y="715" fill="#a9bad2">client-state.json</text>
+  </g>
+
+  <!-- ===== 隧道主线 ===== -->
+  <rect x="446" y="318" width="168" height="56" rx="28" fill="url(#capsG)" stroke="#14b8a6" stroke-width="1.5" filter="url(#glow)"/>
+  <text x="530" y="342" text-anchor="middle" font-size="12.5" font-weight="700" fill="#a7f3e5">指令 + 数据通道</text>
+  <text x="530" y="360" text-anchor="middle" font-size="10.5" fill="#7ee0d6">4900 / 4993 · 可选 SSL</text>
+
+  <path d="M440 398H620" stroke="url(#lineG)" stroke-width="3.5" marker-end="url(#mA)" fill="none" filter="url(#glow)"/>
+  <path d="M620 428H440" stroke="url(#lineG)" stroke-width="3.5" marker-end="url(#mA)" fill="none" filter="url(#glow)" opacity="0.85"/>
+  <g transform="translate(522,408)">
+    <rect x="0" y="0" width="14" height="11" rx="2.5" fill="none" stroke="#7ee0d6" stroke-width="1.6"/>
+    <path d="M3.5 0v-3.5a3.5 3.5 0 0 1 7 0V0" fill="none" stroke="#7ee0d6" stroke-width="1.6"/>
+  </g>
+  <text x="530" y="466" text-anchor="middle" font-size="10.5" fill="#7f93b0">单一隧道端口承载全部公网流量</text>
+  <text x="530" y="484" text-anchor="middle" font-size="10.5" fill="#7f93b0">内网无需开放任何入站端口</text>
+
+  <!-- ===== 底部说明 ===== -->
+  <rect x="90" y="806" width="1270" height="1" fill="#223354"/>
+  <g font-size="11">
+    <circle cx="98" cy="834" r="4.5" fill="#2dd4bf"/>
+    <text x="112" y="838" fill="#8fa3bf">服务端 ↔ 客户端仅占一条隧道端口（4900/4993），对外服务端口在控制台新增映射后自动监听</text>
+    <circle cx="98" cy="862" r="4.5" fill="#fbbf24"/>
+    <text x="112" y="866" fill="#8fa3bf">STCP 映射不在公网开放任何端口，访客凭密钥经服务端配对转发（类 frp stcp）</text>
+    <circle cx="740" cy="834" r="4.5" fill="#22a55f"/>
+    <text x="754" y="838" fill="#8fa3bf">每映射带宽限速 / 日月流量配额 / 后端健康检查 / 访问日志留存 30 天</text>
+    <circle cx="740" cy="862" r="4.5" fill="#3b82f6"/>
+    <text x="754" y="866" fill="#8fa3bf">Prometheus /metrics 监控端点 · WebSocket 实时推送（快照 5s + 事件即时下发）</text>
+  </g>
+  <text x="1350" y="888" text-anchor="end" font-size="10" fill="#48597a">Tunlink · Java 21 + Netty 4.1 · Apache License 2.0</text>
+</svg>

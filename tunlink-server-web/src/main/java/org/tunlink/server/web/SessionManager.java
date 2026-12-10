@@ -72,7 +72,12 @@ public class SessionManager {
 
     /** 请求携带的会话 token（cookie 或空） */
     public String tokenOf(FullHttpRequest request) {
-        String cookieHeader = request.headers().get(io.netty.handler.codec.http.HttpHeaderNames.COOKIE);
+        return tokenOf(request.headers());
+    }
+
+    /** 从 HTTP 头提取会话 token（cookie 或空） */
+    public String tokenOf(io.netty.handler.codec.http.HttpHeaders headers) {
+        String cookieHeader = headers.get(io.netty.handler.codec.http.HttpHeaderNames.COOKIE);
         if (cookieHeader == null) {
             return null;
         }

@@ -62,9 +62,17 @@ public class EventRecorder {
     private final SqliteStore store;
     private final AlarmNotifier alarms;
 
+    /** 事件监听器（控制台实时推送等场景，在持久化线程回调；失败静默忽略） */
+    private volatile java.util.function.Consumer<Event> eventListener;
+
     public EventRecorder(SqliteStore store, AlarmNotifier alarms) {
         this.store = store;
         this.alarms = alarms;
+    }
+
+    /** 注册事件监听器（单播，后注册覆盖先注册） */
+    public void setEventListener(java.util.function.Consumer<Event> listener) {
+        this.eventListener = listener;
     }
 
     /**
@@ -110,6 +118,14 @@ public class EventRecorder {
                         event.clientKey(), event.message());
             }
             alarms.onEvent(event);
+            java.util.function.Consumer<Event> listener = eventListener;
+            if (listener != null) {
+                try {
+                    listener.accept(event);
+                } catch (Exception ignore) {
+                    // 监听器失败不影响事件持久化主流程
+                }
+            }
         });
     }
 

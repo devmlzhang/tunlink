@@ -111,8 +111,112 @@ public class SqliteStore {
                         note TEXT NOT NULL DEFAULT '',
                         time INTEGER NOT NULL
                     )""");
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS access_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        time INTEGER NOT NULL,
+                        client_key TEXT NOT NULL DEFAULT '',
+                        port INTEGER NOT NULL DEFAULT 0,
+                        type TEXT NOT NULL DEFAULT 'tcp',
+                        host TEXT NOT NULL DEFAULT '',
+                        lan TEXT NOT NULL DEFAULT '',
+                        source_ip TEXT NOT NULL DEFAULT '',
+                        read_bytes INTEGER NOT NULL DEFAULT 0,
+                        wrote_bytes INTEGER NOT NULL DEFAULT 0,
+                        duration INTEGER NOT NULL DEFAULT 0
+                    )""");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_access_time ON access_log(time DESC)");
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS audit_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        time INTEGER NOT NULL,
+                        action TEXT NOT NULL DEFAULT '',
+                        actor TEXT NOT NULL DEFAULT '',
+                        source_ip TEXT NOT NULL DEFAULT '',
+                        target TEXT NOT NULL DEFAULT '',
+                        detail TEXT NOT NULL DEFAULT '',
+                        result TEXT NOT NULL DEFAULT 'accept'
+                    )""");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(time DESC)");
         }
         LOG.info("sqlite store ready: {}", DB_FILE);
+    }
+
+    // ---------- 访问日志 ----------
+
+    /**
+     * 插入访问日志（用户连接关闭时调用，保留 30 天顺带清理）。
+     */
+    public void insertAccessLog(long time, String clientKey, int port, String type, String host,
+            String lan, String sourceIp, long readBytes, long wroteBytes, long duration) {
+        try (PreparedStatement ps = conn.prepareStatement("""
+                INSERT INTO access_log(time, client_key, port, type, host, lan, source_ip,
+                        read_bytes, wrote_bytes, duration) VALUES(?,?,?,?,?,?,?,?,?,?)""")) {
+            ps.setLong(1, time);
+            ps.setString(2, clientKey == null ? "" : clientKey);
+            ps.setInt(3, port);
+            ps.setString(4, type == null ? "tcp" : type);
+            ps.setString(5, host == null ? "" : host);
+            ps.setString(6, lan == null ? "" : lan);
+            ps.setString(7, sourceIp == null ? "" : sourceIp);
+            ps.setLong(8, readBytes);
+            ps.setLong(9, wroteBytes);
+            ps.setLong(10, duration);
+            ps.executeUpdate();
+            if (Math.random() < 0.01) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("DELETE FROM access_log WHERE time < "
+                            + (System.currentTimeMillis() - 30L * 24 * 3600 * 1000));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("insert access log failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 查询访问日志（新记录在前）；clientKey/port 为空返回全部。
+     */
+    public synchronized List<Map<String, Object>> listAccessLog(int limit, String clientKey, Integer port) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT time, client_key, port, type, host, lan, source_ip, read_bytes, wrote_bytes, duration"
+                        + " FROM access_log WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (clientKey != null && !clientKey.isEmpty()) {
+            sql.append(" AND client_key = ?");
+            args.add(clientKey);
+        }
+        if (port != null && port > 0) {
+            sql.append(" AND port = ?");
+            args.add(port);
+        }
+        sql.append(" ORDER BY id DESC LIMIT ?");
+        args.add(Math.min(Math.max(limit, 1), 1000));
+        List<Map<String, Object>> result = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < args.size(); i++) {
+                ps.setObject(i + 1, args.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    row.put("time", rs.getLong("time"));
+                    row.put("clientKey", rs.getString("client_key"));
+                    row.put("port", rs.getInt("port"));
+                    row.put("type", rs.getString("type"));
+                    row.put("host", rs.getString("host"));
+                    row.put("lan", rs.getString("lan"));
+                    row.put("sourceIp", rs.getString("source_ip"));
+                    row.put("readBytes", rs.getLong("read_bytes"));
+                    row.put("wroteBytes", rs.getLong("wrote_bytes"));
+                    row.put("duration", rs.getLong("duration"));
+                    result.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("list access log failed: {}", e.getMessage());
+        }
+        return result;
     }
 
     // ---------- 事件 ----------
@@ -371,6 +475,77 @@ public class SqliteStore {
         return result;
     }
 
+    // ---------- 审计日志 ----------
+
+    /**
+     * 插入审计记录（连接接受/拒绝、客户端认证、管理操作，保留 90 天顺带清理）。
+     */
+    public void insertAuditLog(long time, String action, String actor, String sourceIp,
+            String target, String detail, String result) {
+        try (PreparedStatement ps = conn.prepareStatement("""
+                INSERT INTO audit_log(time, action, actor, source_ip, target, detail, result)
+                        VALUES(?,?,?,?,?,?,?)""")) {
+            ps.setLong(1, time);
+            ps.setString(2, action == null ? "" : action);
+            ps.setString(3, actor == null ? "" : actor);
+            ps.setString(4, sourceIp == null ? "" : sourceIp);
+            ps.setString(5, target == null ? "" : target);
+            ps.setString(6, detail == null ? "" : detail);
+            ps.setString(7, result == null || result.isBlank() ? "accept" : result);
+            ps.executeUpdate();
+            if (Math.random() < 0.01) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("DELETE FROM audit_log WHERE time < "
+                            + (System.currentTimeMillis() - 90L * 24 * 3600 * 1000));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("insert audit log failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 查询审计记录（新记录在前）；action 支持前缀匹配（如 conn. / auth. / op.）。
+     */
+    public synchronized List<Map<String, Object>> listAuditLog(int limit, String action, String result) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT time, action, actor, source_ip, target, detail, result"
+                        + " FROM audit_log WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (action != null && !action.isEmpty()) {
+            sql.append(action.endsWith(".") ? " AND action LIKE ?" : " AND action = ?");
+            args.add(action.endsWith(".") ? action + "%" : action);
+        }
+        if (result != null && !result.isEmpty()) {
+            sql.append(" AND result = ?");
+            args.add(result);
+        }
+        sql.append(" ORDER BY id DESC LIMIT ?");
+        args.add(Math.min(Math.max(limit, 1), 1000));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < args.size(); i++) {
+                ps.setObject(i + 1, args.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    row.put("time", rs.getLong("time"));
+                    row.put("action", rs.getString("action"));
+                    row.put("actor", rs.getString("actor"));
+                    row.put("sourceIp", rs.getString("source_ip"));
+                    row.put("target", rs.getString("target"));
+                    row.put("detail", rs.getString("detail"));
+                    row.put("result", rs.getString("result"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("list audit log failed: {}", e.getMessage());
+        }
+        return rows;
+    }
+
     // ---------- 证书 ----------
 
     /** 证书记录：{id, domain, domains, type, path, password, alias, enabled, time} */
@@ -434,6 +609,20 @@ public class SqliteStore {
             ps.executeUpdate();
         } catch (SQLException e) {
             LOG.warn("delete cert failed: {}", e.getMessage());
+        }
+    }
+
+    /** ACME 续期更新证书记录（域名与时间，保持 id 不变） */
+    public synchronized void updateCertDomains(long id, String domain, String domains) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE certs SET domain = ?, domains = ?, time = ? WHERE id = ?")) {
+            ps.setString(1, domain);
+            ps.setString(2, domains);
+            ps.setLong(3, System.currentTimeMillis());
+            ps.setLong(4, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("update cert domains failed: {}", e.getMessage());
         }
     }
 }

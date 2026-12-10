@@ -28,6 +28,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.tunlink.protocol.ProxyConstants;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.handler.SpeedLimitManager;
+import org.tunlink.server.metrics.AccessLogRecorder;
 import org.tunlink.server.handler.UdpUpstreamHandler;
 
 import io.netty.channel.Channel;
@@ -64,6 +66,10 @@ public class ProxyChannelManager {
     private final ProxyConfig config;
     /** UDP 会话管理（kickConnection 踢 UDP 会话用，AppContext 装配时补环注入） */
     private UdpUpstreamHandler udp;
+    /** 访问日志（用户连接注销时异步写 SQLite，AppContext 装配时补环注入） */
+    private AccessLogRecorder accessLog;
+    /** 流量配额（用户字节计数时检查，AppContext 装配时补环注入） */
+    private org.tunlink.server.metrics.QuotaManager quota;
 
     public ProxyChannelManager(ProxyConfig config) {
         this.config = config;
@@ -73,6 +79,16 @@ public class ProxyChannelManager {
     /** 注入 UDP 会话管理实例（AppContext 装配时补环调用） */
     public void initUdp(UdpUpstreamHandler udp) {
         this.udp = udp;
+    }
+
+    /** 注入访问日志记录器（AppContext 装配时补环调用） */
+    public void initAccessLog(AccessLogRecorder accessLog) {
+        this.accessLog = accessLog;
+    }
+
+    /** 注入流量配额管理器（AppContext 装配时补环调用） */
+    public void initQuota(org.tunlink.server.metrics.QuotaManager quota) {
+        this.quota = quota;
     }
 
     /**
@@ -145,9 +161,11 @@ public class ProxyChannelManager {
             String requestLanInfo = getUserChannelRequestLanInfo(userChannel);
             String lanInfo = config.getLanInfo(userChannelPort(userChannel));
 
-            if (lanInfo == null || !lanInfo.equals(requestLanInfo)) {
-                userChannel.close();
+            // lan 匹配：多后端映射（逗号分隔）下请求 lan 是配置列表的成员也算匹配
+            if (lanInfo == null || !lanMatches(lanInfo, requestLanInfo)) {
                 userChannels.remove(entry.getKey());
+                logAccess(proxyChannel, userChannel);
+                userChannel.close();
             }
         }
     }
@@ -262,9 +280,12 @@ public class ProxyChannelManager {
         Map<String, Channel> userChannels = getUserChannels(channel);
         for (String userId : userChannels.keySet()) {
             Channel userChannel = userChannels.remove(userId);
-            if (userChannel != null && userChannel.isActive()) {
-                userChannel.close();
-                LOG.info("disconnect user channel {}", userChannel);
+            if (userChannel != null) {
+                logAccess(channel, userChannel);
+                if (userChannel.isActive()) {
+                    userChannel.close();
+                    LOG.info("disconnect user channel {}", userChannel);
+                }
             }
         }
     }
@@ -275,6 +296,28 @@ public class ProxyChannelManager {
 
     public Channel getCmdChannel(String clientKey) {
         return CMD_CHANNELS.get(clientKey);
+    }
+
+    /** 当前在线代理客户端数量（指令通道注册表大小，监控导出用） */
+    /**
+     * 配置热更新时校验请求 lan 是否仍然有效：单后端要求相等；
+     * 多后端（逗号分隔列表）允许请求 lan 是其中一员（忽略 udp:// 前缀）。
+     */
+    private static boolean lanMatches(String configLan, String requestLan) {
+        if (requestLan == null) {
+            return false;
+        }
+        String plain = requestLan.replace(ProxyConstants.LAN_INFO_UDP_PREFIX, "");
+        for (String backend : configLan.split(",")) {
+            if (backend.trim().equals(plain.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int onlineClientCount() {
+        return CMD_CHANNELS.size();
     }
 
     public void addUserChannelToCmdChannel(Channel cmdChannel, String userId, Channel userChannel) {
@@ -299,19 +342,25 @@ public class ProxyChannelManager {
         }
     }
 
-    /** 统计用户连接上行字节（用户 -> 客户端方向） */
+    /** 统计用户连接上行字节（用户 -> 客户端方向），同时计入流量配额 */
     public void countUserRead(Channel userChannel, int bytes) {
         java.util.concurrent.atomic.AtomicLong counter = userChannel.attr(USER_READ_BYTES).get();
         if (counter != null) {
             counter.addAndGet(bytes);
         }
+        if (quota != null && bytes > 0) {
+            quota.count(quota.keyOf(userChannel), bytes);
+        }
     }
 
-    /** 统计用户连接下行字节（客户端 -> 用户方向） */
+    /** 统计用户连接下行字节（客户端 -> 用户方向），同时计入流量配额 */
     public void countUserWrite(Channel userChannel, int bytes) {
         java.util.concurrent.atomic.AtomicLong counter = userChannel.attr(USER_WRITE_BYTES).get();
         if (counter != null) {
             counter.addAndGet(bytes);
+        }
+        if (quota != null && bytes > 0) {
+            quota.count(quota.keyOf(userChannel), bytes);
         }
     }
 
@@ -391,7 +440,44 @@ public class ProxyChannelManager {
         if (userChannels == null) {
             return null;
         }
-        return userChannels.remove(userId);
+        Channel removed = userChannels.remove(userId);
+        if (removed != null) {
+            logAccess(cmdChannel, removed);
+        }
+        return removed;
+    }
+
+    /**
+     * 记录访问日志（用户连接注销时调用）：clientKey/端口/类型/域名/内网目标/来源 IP/
+     * 双向字节/持续时长。vhost 域名从限速处理器写入的 USER_HOST 属性读取。
+     */
+    private void logAccess(Channel cmdChannel, Channel userChannel) {
+        if (accessLog == null) {
+            return;
+        }
+        try {
+            String lan = getUserChannelRequestLanInfo(userChannel);
+            boolean udp = lan != null && lan.startsWith(ProxyConstants.LAN_INFO_UDP_PREFIX);
+            String lanText = lan == null ? "" : lan.replace(ProxyConstants.LAN_INFO_UDP_PREFIX, "");
+            int port = userChannelPort(userChannel);
+            String host = userChannel.attr(SpeedLimitManager.USER_HOST).get();
+            String type;
+            if (udp) {
+                type = "udp";
+            } else {
+                ProxyConfig.PortEntry entry = config.getPortEntry(port);
+                type = entry != null ? entry.type() : "http";
+            }
+            Long start = userChannel.attr(USER_CREATE_TIME).get();
+            long duration = start == null ? 0L : System.currentTimeMillis() - start;
+            java.util.concurrent.atomic.AtomicLong read = userChannel.attr(USER_READ_BYTES).get();
+            java.util.concurrent.atomic.AtomicLong write = userChannel.attr(USER_WRITE_BYTES).get();
+            accessLog.record(channelClientKey(cmdChannel), port, type, host == null ? "" : host,
+                    lanText, channelRemoteIp(userChannel),
+                    read == null ? 0 : read.get(), write == null ? 0 : write.get(), duration);
+        } catch (Exception e) {
+            LOG.debug("access log record failed, {}", e.getMessage());
+        }
     }
 
     public Channel getUserChannel(Channel cmdChannel, String userId) {

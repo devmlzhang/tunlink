@@ -12,28 +12,25 @@ A high-performance NAT traversal / port forwarding tool (Java 21 + Netty 4.1). I
 
 **Key features**:
 
-- **TCP / UDP / HTTP (vhost) mappings**: port mappings, port-range expansion, Host-based routing — behavior on par with frp
-- **SSL tunnel**: optional TLS between server and agent; single-port 443 SNI routing lets all HTTPS domains share one entry point
-- **Web console**: Vue3 admin UI with topology visualization, real-time traffic stats, one-click diagnostics, live log viewer, light/dark themes
-- **Ops friendly**: single-file SQLite persistence (no database to install), online config push, online key rotation, per-mapping bandwidth limits, Webhook alarms
+- **TCP / UDP / HTTP (vhost) mappings**: port mappings, port-range expansion, Host-based routing — behavior on par with frp; plus **static file mappings** (served directly by the server from a local directory), **STCP encrypted mappings** (no public port; visitors pair via secret key, like frp stcp), and **per-mapping multi-backend load balancing** (`lan` accepts comma-separated backends with round-robin distribution and automatic failure ejection)
+- **SSL tunnel**: optional TLS between server and agent; single-port 443 SNI routing lets all HTTPS domains share one entry point; **ACME auto certificates** (Let's Encrypt issue/renew automatically, no manual upload)
+- **Web console**: Vue3 admin UI with topology visualization, real-time traffic stats, one-click diagnostics, live log viewer, light/dark themes; agent group tags for organizing and filtering
+- **Ops friendly**: single-file SQLite persistence (no database to install), online config push, online key rotation, per-mapping bandwidth limits, Webhook alarms, **Prometheus `/metrics` endpoint**, **connection-level audit (90-day retention)**
 - **Security built-in**: login brute-force protection, IP banning, IP allowlists, console HTTPS, replaceable demo certificate
+
+## Screenshot
+
+<p align="center">
+  <img src="docs/images/console-overview-en.svg" alt="Tunlink web console overview" width="900">
+</p>
+
+> Web console overview: agent online status (breathing lights / group tags), stat cards with real-time throughput sparklines, port mappings (colored by type, health status, enable toggles) — WebSocket realtime push, light/dark themes.
 
 ## Deployment Architecture
 
-```
-┌─────────────────────────┐          ┌──────────────────────────┐
-│  Intranet machine       │          │  Public server           │
-│                         │          │                          │
-│  ┌───────────────┐ 4900 │ control+ │  ┌────────────────────┐  │
-│  │ tunlink-agent │◄─────┼── data  ─┼─►│ tunlink-server     │  │
-│  └──────┬────────┘ 4993 │  (SSL)   │  └────────┬───────────┘  │
-│         │               │          │           │              │
-│  ┌──────▼────────┐      │          │  8090 ────▼  Web console│
-│  │ Real services │      │          │  18180 ─── Public ports │
-│  │ 192.168.x.x   │      │          │  (configured in console)│
-│  └───────────────┘      │          │                          │
-└─────────────────────────┘          └──────────────────────────┘
-```
+<p align="center">
+  <img src="docs/images/architecture-en.svg" alt="Tunlink deployment architecture" width="900">
+</p>
 
 **Server ports**
 
@@ -175,6 +172,9 @@ vhost.http.bind=0.0.0.0
 # Shared HTTPS entry port (SNI-based routing; 0 = disabled; 443 is privileged —
 # use 8443 etc. when not running as root)
 vhost.https.port=0
+# ACME http-01 challenge port (default 80; change it if taken and forward
+# /.well-known/acme-challenge/ on a front proxy)
+#acme.http.port=80
 ```
 
 Every option can be overridden with a same-named `java -D` property, no file edits needed:
@@ -238,10 +238,13 @@ Mapping config lives in `~/.tunlink/config.json` (auto-created as `[]` on first 
   {
     "name": "Test agent",
     "clientKey": "client",
+    "tags": ["production", "east"],
     "proxyMappings": [
       { "inetPort": 18180, "lan": "192.168.1.99:80", "name": "intranet web", "type": "tcp" },
       { "host": "app.example.com", "lan": "192.168.1.100:8080", "name": "domain app", "type": "http" },
-      { "inetPort": 19000, "lan": "192.168.1.101:53", "name": "DNS forwarding", "type": "udp" }
+      { "inetPort": 19000, "lan": "192.168.1.101:53", "name": "DNS forwarding", "type": "udp" },
+      { "inetPort": 18080, "lan": "/data/www", "name": "static site", "type": "static_file" },
+      { "lan": "192.168.1.99:22", "name": "encrypted SSH", "type": "stcp", "secretKey": "visitor-key" }
     ]
   }
 ]
@@ -250,9 +253,11 @@ Mapping config lives in `~/.tunlink/config.json` (auto-created as `[]` on first 
 | Field | Description |
 |------|------|
 | `clientKey` | Agent auth key, globally unique, must match the agent config |
-| `proxyMappings[].type` | Protocol: `tcp` (default) / `udp` / `http` (vhost) |
-| `proxyMappings[].inetPort` | Public service port (1–65535; not needed for `http`) |
-| `proxyMappings[].lan` | Real service address on the agent side, `ip:port` (start port for ranges) |
+| `tags` | Group tags array (optional) for filtering/grouping in the console; duplicates and blanks are normalized server-side |
+| `proxyMappings[].type` | Protocol: `tcp` (default) / `udp` / `http` (vhost) / `static_file` / `stcp` |
+| `proxyMappings[].inetPort` | Public service port (1–65535; not needed for `http`/`stcp`) |
+| `proxyMappings[].lan` | Real service address on the agent side, `ip:port` (start port for ranges); comma-separated multi-backend supported (see "Multi-backend load balancing" below); for `static_file` it is a **directory path on the server machine** |
+| `proxyMappings[].secretKey` | Access key for `stcp` mappings (required); visitors must present it when connecting |
 | `proxyMappings[].portTo` | End port of a port range (inclusive), e.g. `18180`→`18182` expands to 3 mappings |
 | `proxyMappings[].allowIps` | Access allowlist, comma-separated, prefix wildcards supported (e.g. `10.*,192.168.1.*`); empty = unrestricted |
 | `proxyMappings[].enabled` | Enabled flag (default true); disabling unbinds the port and can be re-enabled anytime |
@@ -264,15 +269,31 @@ Mapping config lives in `~/.tunlink/config.json` (auto-created as `[]` on first 
 curl -H 'Host: app.example.com' http://<server-ip>:8080/
 ```
 
-Point the domain DNS at the server IP (edit hosts for local testing). Keep-alive HTTP/1.1 connections always route to the same backend.
+Point the domain DNS at the server IP (edit hosts for local testing). Keep-alive HTTP/1.1 connections always route to the same backend. The first request of each connection gets proxy headers injected: `X-Forwarded-For` (visitor IP appended, merged when a prior proxy already set it), `X-Real-IP`, and `X-Forwarded-Proto` (`https` through the HTTPS entry), so backend apps can recover the real visitor address; WebSocket upgrade requests, 101 responses and WS frames are relayed verbatim with no extra configuration.
 
 **HTTPS vhost mappings (SNI routing)**: enable the shared HTTPS port with `vhost.https.port` (default `0`; 443 is privileged — use 8443 etc. when not root). Upload certificates on the console "HTTPS Certificates" page (PEM / JKS / P12; domains are parsed from CN+SAN, wildcards like `*.example.com` supported). TLS handshakes match certificates by SNI, then requests are forwarded by Host header, so a single domain mapping serves both http and https.
 
 **Single-port 443 entry**: with `vhost.https.port=443` all HTTPS domains share one port via SNI routing — the cloud server only needs 443 open. Entry status (port, bind result, hosted domains, certificate loading) is shown live at the top of the "HTTPS Certificates" page; if 443 is taken by nginx or similar, the server still starts normally — only the entry bind fails, which is recorded as an event and reported by one-click diagnostics.
 
+**ACME auto certificates (Let's Encrypt)**: fill in the account email and a comma-separated domain list (must resolve to this server) on the ACME card of the "HTTPS Certificates" page — issue and renewal are fully automated, no manual upload. Implementation highlights: a pure-JDK RFC 8555 client (EC P-256 account key + ES256 JWS); the http-01 challenge uses port 80 by default (`acme.http.port` is configurable, or forward `/.well-known/acme-challenge/` on a front proxy); the challenge port is only bound during issuance. Issued certificates join the certificate list for SNI routing automatically; the server checks every 6 hours and renews 30 days before expiry. Set `acme.staging=1` for the Let's Encrypt staging environment (no production rate quota), and `acme.directory` accepts any ACME v2-compatible CA such as ZeroSSL/Buypass.
+
 **UDP mappings**: `type=udp` mappings expose a UDP channel; the server distinguishes sessions by "port + source address" and cleans idle sessions after 60 seconds.
 
 **Port ranges**: `inetPort=18180` + `portTo=18182` maps 18180/18181/18182 to `lan` start port, start+1, start+2.
+
+**Multi-backend load balancing**: `lan` accepts comma-separated backends (e.g. `192.168.1.99:80,192.168.1.100:80`) for tcp/udp/http mappings; each user connection picks a backend round-robin. When the agent fails to reach a backend, the server ejects it automatically (30s cooldown, during which new connections only hit healthy backends); after the cooldown it rejoins the pool for probing. When all backends fail, the full pool is still polled so recovery stays possible. A single-backend config costs nothing extra.
+
+**Static file mappings (`static_file`)**: set `lan` to an **absolute directory path on the server machine** (e.g. `/data/www`); the server serves that port as a static file server directly — traffic never passes through the agent. Useful for exposing static sites hosted on the public server through a unified entry, or serving files while the agent is offline. Directory requests fall back to `index.html` (404 when absent, same as frp static_file; no directory listing); path traversal is blocked (`../` and symlinks are rejected with 403). GET/HEAD only; port ranges are not supported.
+
+**STCP encrypted mappings (`stcp`)**: same semantics as frp stcp — **no public port is opened**; `lan` points to the provider-side intranet service (`ip:port`) and `secretKey` is the access key. On the visitor side, run a tunlink-agent with visitor mode enabled (on any machine that can reach the server):
+
+```properties
+visitor.bindPort=18022          # local listen port; local apps connect here
+visitor.serverKey=client        # provider clientKey
+visitor.secretKey=visitor-key   # matches the provider stcp mapping's secretKey
+```
+
+Local apps connect to `127.0.0.1:18022` → the visitor agent sends a 3-segment CONNECT (`userId@clientKey@secretKey`) through the server command port → the server verifies the key (constant-time comparison) and pairs the visitor with the provider tunnel. Wrong keys are rejected and logged as security events; traffic always flows through agent tunnels and no extra port is exposed on the public side.
 
 ## Agent Deployment (intranet machine)
 
@@ -290,6 +311,11 @@ server.port=4900             # use 4993 for SSL
 ssl.enable=false             # set true for SSL
 ssl.jksPath=tunlink.jks     # must be the same certificate as the server (used as truststore)
 ssl.keyStorePassword=123456
+
+# —— STCP visitor mode (optional; required to reach a provider's stcp mappings) ——
+# visitor.bindPort=18022       # local listen port
+# visitor.serverKey=client     # provider clientKey
+# visitor.secretKey=visitor-key # matches the provider stcp mapping's secretKey
 ```
 
 ```bash
@@ -298,6 +324,7 @@ tail -f logs/tunlink-agent.log    # expect "connect proxy server success"
 ```
 
 - The agent reconnects automatically after disconnects (1s start, ×2 backoff, 60s cap); one `clientKey` allows a single online agent — a new connection takes over the old one
+- **Multi-server failover**: `server.host` accepts comma-separated addresses (`host` or `host:port` entries; omitted ports fall back to `server.port`); each reconnect rotates to the next server — when the primary is unreachable or drops, the agent automatically fails over to a backup server; data channels always follow the server hosting the command channel
 - **Online key rotation**: with the agent online, click "Rotate" for that key on the console "Key Management" page — the new key is pushed over the encrypted channel, the agent writes it back to `conf/config.properties` and reconnects (≈1 s), no need to log into the agent machine; if the agent fails to confirm persistence the server abandons the rotation and the original key stays valid.
   Note: if the agent was started with `-Dclient.key`, the JVM option wins on restart — don't mix the two config sources
 - After the server pushes mapping config, the agent persists it to `~/.tunlink/client-state.json` so you can always verify "what config is in effect"
@@ -327,16 +354,17 @@ The console uses a Design Token theme system with a teal brand color, ships ligh
 - **Connections**: active connection list — type, intranet target, source IP, public port, duration, bytes up/down, one-click disconnect
 - **Topology**: visualized agent → server → intranet service links (online coloring, line width = active connections, hover for traffic), 10s auto-refresh
 - **Diagnostics**: port bind conflicts, agent offline, backend unreachable, config errors, allowlist format, certificate load failures, default passwords, recent error events — one-click health report
-- **Port mappings**: visual client & mapping management, effective on save; TCP / UDP / HTTP vhost types, port ranges (18180–18182 expands at once), IP allowlists (`10.*` prefix wildcards), enable toggles (disable = unbind), **per-mapping bandwidth limits (KB/s, applied to up and down; TCP & vhost mappings, hot-updated on save)**, live backend health (ok / fail / unknown); automatic snapshots before save (last 20, rollback supported), config export
+- **Port mappings**: visual client & mapping management, effective on save; TCP / UDP / HTTP vhost / static file / STCP types, port ranges (18180–18182 expands at once), IP allowlists (`10.*` prefix wildcards), enable toggles (disable = unbind), **agent group tags (create/filter; filter by tag on the overview page)**, **per-mapping bandwidth limits (KB/s, applied to up and down; TCP & vhost mappings, hot-updated on save)**, live backend health (ok / fail / unknown); automatic snapshots before save (last 20, rollback supported), config export
 - **Key management**: dedicated auth-key page — generate / reset / rename / delete; the "Deploy" button generates ready-to-paste agent config (server address + TLS toggle + clientKey) as QR code or copyable text; "Rotate" pushes a new key online — delivered over the encrypted channel, persisted and reconnected by the agent automatically; if unconfirmed the rotation is abandoned and the old key remains valid
 - **Online config push**: on agent login / mapping hot updates, the server pushes the effective mapping list, persisted by the agent to `~/.tunlink/client-state.json`
 - **Latency probing**: server ↔ agent RTT measured every 10 s (exponential smoothing, colored on the overview page); the diagnostics page supports on-demand "intranet probing" — the agent TCP-connects each mapped intranet service and reports timings to locate the slow segment
-- **Security settings**: change admin password (SQLite-backed, effective immediately), login session list with forced logout, IP ban management (5 failures in 10 min → 30 min auto-ban + persistent manual blacklist, applied to both web login and agent auth); **console HTTPS**: with `web.ssl.enable=true`, 8090 is served over HTTPS; set `web.ssl.domain` to reuse a certificate uploaded on the "HTTPS Certificates" page (hot-reload), otherwise falls back to the server.ssl JKS
+- **Security settings**: change admin password (SQLite-backed, effective immediately), login session list with forced logout, IP ban management (5 failures in 10 min → 30 min auto-ban + persistent manual blacklist, applied to both web login and agent auth); **connection-level audit** — every connection decision (accept/deny with reason: port/vhost/STCP), agent auth, console login and all admin operations (config/cert/ACME/settings/ban) recorded to SQLite (90-day retention), filterable by type and result; **console HTTPS**: with `web.ssl.enable=true`, 8090 is served over HTTPS; set `web.ssl.domain` to reuse a certificate uploaded on the "HTTPS Certificates" page (hot-reload), otherwise falls back to the server.ssl JKS
 - **Log viewer**: live tail of server logs (console style, level/keyword filters, line count selector, 3s auto-refresh)
-- **HTTPS certificates**: upload (PEM / JKS / P12), automatic domain detection (CN+SAN), enable/disable and delete; wildcards like `*.example.com` supported, SNI routes dynamically by domain
+- **HTTPS certificates**: upload (PEM / JKS / P12), automatic domain detection (CN+SAN), enable/disable and delete; wildcards like `*.example.com` supported, SNI routes dynamically by domain;
+  **ACME auto certificates**: one-click Let's Encrypt issuance after configuring email and domains, live issue progress, automatic renewal 30 days before expiry
 - **Event log**: SQLite-backed (30-day retention) records of agent up/down, tunnel failures, vhost routing misses, allowlist denials, HTTPS-without-certificate and more; 5s auto-refresh with level/keyword filters
 - **Statistics**: per-port bytes/messages/connections table + ECharts traffic trends (10s sampling, 7-day retention, time-range and port filters)
-- **System monitor**: server version, JVM heap / threads / uptime, online agents, port bindings, cumulative traffic; alarm notification settings at the bottom (Webhook URL + trigger level + test push)
+- **System monitor**: server version, JVM heap / threads / uptime, online agents, port bindings, cumulative traffic; alarm notification settings at the bottom (Webhook URL + channel + trigger level + test push). Channels: Feishu / DingTalk / Telegram bots (auto-detected from the URL or set manually, payload formatted per bot) and custom JSON
 
 **Full workflow to add one tunnel**:
 
@@ -384,12 +412,28 @@ curl -X POST http://127.0.0.1:8090/config/detail -H "Authorization: admin admin"
 | `/system/info` | System info (JVM / version / online agents) |
 | `/diagnose` | One-click diagnostics report |
 | `/events/list` | Event log list |
+| `/audit/list` | Connection-level audit (connection accept/deny, agent auth, admin ops; SQLite 90-day retention; body: limit / action prefix / result) |
+| `/acme/status` | ACME config and issuance status (state: IDLE / RUNNING / OK / ERROR) |
+| `/acme/save` | Save ACME config (body: email / domains / staging) |
+| `/acme/issue` | Trigger issue/renew manually (async; progress via `/acme/status`) |
+
+**Prometheus scrape endpoint (GET)**: `GET http://server:8090/metrics` returns text/plain (version=0.0.4) metrics — online agents, active connections, mapping stats, per-port cumulative traffic (`tunlink_port_bytes_total`), per-mapping quota usage and limits (`tunlink_mapping_quota_*`). Anonymous scraping is allowed by default; once `metrics.token` is configured in the system settings, scrapes must carry `?token=xxx` or `Authorization: Bearer xxx`, otherwise 401. Example Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: tunlink
+    metrics_path: /metrics
+    params:
+      token: [your-metrics-token]
+    static_configs:
+      - targets: ['server-ip:8090']
+```
 
 ## Persistence (SQLite)
 
 The server persists to a single SQLite file (`~/.tunlink/tunlink.db`, no database service required):
 event log (30 days), traffic history sampling (every 10s, 7-day retention, chart data source),
-config snapshots (last 20), system settings (Webhook alarms) and certificate records (files under `~/.tunlink/certs/`).
+config snapshots (last 20), system settings (Webhook alarms, metrics.token, ACME config), certificate records (files under `~/.tunlink/certs/`, ACME account key under `~/.tunlink/acme/`) and connection-level audit (90-day retention).
 
 ## Logs & Upgrade
 

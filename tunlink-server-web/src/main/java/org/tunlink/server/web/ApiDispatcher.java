@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.tunlink.server.AppContext;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.web.controller.AcmeController;
 import org.tunlink.server.web.controller.AuthController;
 import org.tunlink.server.web.controller.CertController;
 import org.tunlink.server.web.controller.ConfigController;
@@ -56,14 +57,14 @@ public class ApiDispatcher {
     private final RouteRegistry registry;
     private final SessionManager sessionManager;
     private final LoginGuard loginGuard;
+    private final AppContext app;
 
-    /** 请求来源 IP（WebFrontController 在 dispatch 前设置） */
-    private final ThreadLocal<String> requestIp = new ThreadLocal<>();
-
+    /** 请求来源 IP 存取见 ApiRequests（WebFrontController 在 dispatch 前设置） */
     /**
      * 装配：构造会话管理/登录防爆破与各领域 controller 并注册路由。
      */
     public ApiDispatcher(AppContext app) {
+        this.app = app;
         this.sessionManager = new SessionManager();
         this.loginGuard = new LoginGuard(app);
         RouteRegistry reg = new RouteRegistry();
@@ -75,20 +76,29 @@ public class ApiDispatcher {
         new SettingsController(app).register(reg);
         new SecurityController(app).register(reg);
         new CertController(app).register(reg);
+        new AcmeController(app).register(reg);
         new SystemController(app).register(reg);
         this.registry = reg;
     }
 
-    /** 记录请求来源 IP（登录封禁判定用，WebFrontController 调用） */
+    /** 记录请求来源 IP（登录封禁判定与审计埋点用，WebFrontController 调用） */
     public void setRequestIp(String ip) {
-        requestIp.set(ip);
+        ApiRequests.setCurrentIp(ip);
     }
 
     /** 读取并清除请求来源 IP（登录接口 IP 封禁判定用，AuthController 调用） */
     public String requestIp() {
-        String ip = requestIp.get();
-        requestIp.remove();
-        return ip == null ? "" : ip;
+        return ApiRequests.takeCurrentIp();
+    }
+
+    /** 会话管理器（WebSocket 握手鉴权复用） */
+    public SessionManager sessions() {
+        return sessionManager;
+    }
+
+    /** 应用上下文（GET /metrics 等 POST 之外的端点复用） */
+    public AppContext app() {
+        return app;
     }
 
     /**

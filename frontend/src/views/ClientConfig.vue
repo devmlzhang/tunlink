@@ -39,20 +39,30 @@
             <el-radio-button label="tcp">TCP</el-radio-button>
             <el-radio-button label="udp">UDP</el-radio-button>
             <el-radio-button label="http">HTTP</el-radio-button>
+            <el-radio-button label="static_file">文件</el-radio-button>
+            <el-radio-button label="stcp">STCP</el-radio-button>
           </el-radio-group>
-          <div class="tip">TCP/UDP 按公网端口转发；HTTP 按域名分流，共享 vhost 端口</div>
+          <div class="tip">TCP/UDP 按公网端口转发；HTTP 按域名分流；文件由服务端目录直接服务；STCP 不开公网端口，访客凭密钥配对</div>
         </el-form-item>
         <el-form-item v-if="dlg.form.type === 'http'" label="域名" required>
           <el-input v-model="dlg.form.host" placeholder="如 app.example.com" />
         </el-form-item>
+        <el-form-item v-else-if="dlg.form.type === 'stcp'" label="访问密钥" required>
+          <el-input v-model="dlg.form.secretKey" placeholder="访客连接时必须携带的密钥" />
+          <div class="tip">不占用公网端口；访客端配置 visitor.serverKey（提供方 clientKey）+ visitor.secretKey + visitor.bindPort</div>
+        </el-form-item>
         <el-form-item v-else label="公网端口" required>
           <el-input-number v-model="dlg.form.inetPort" :min="1" :max="65535" :controls="false" style="width: 110px" placeholder="18180" />
-          <span class="sep">-</span>
-          <el-input-number v-model="dlg.form.portTo" :min="1" :max="65535" :controls="false" style="width: 110px" placeholder="段尾(可选)" />
-          <span class="tip">填写段尾可批量映射连续端口</span>
+          <template v-if="dlg.form.type !== 'static_file'">
+            <span class="sep">-</span>
+            <el-input-number v-model="dlg.form.portTo" :min="1" :max="65535" :controls="false" style="width: 110px" placeholder="段尾(可选)" />
+            <span class="tip">填写段尾可批量映射连续端口</span>
+          </template>
         </el-form-item>
-        <el-form-item label="内网目标" required>
-          <el-input v-model="dlg.form.lan" placeholder="内网真实服务地址，如 192.168.1.99:80" />
+        <el-form-item :label="dlg.form.type === 'static_file' ? '服务端目录' : '内网目标'" required>
+          <el-input v-model="dlg.form.lan"
+            :placeholder="dlg.form.type === 'static_file' ? '服务端机器上的目录绝对路径，如 /data/www' : '内网真实服务地址，如 192.168.1.99:80'" />
+          <div v-if="dlg.form.type === 'static_file'" class="tip">目录在服务端所在机器上，不经过代理客户端；目录请求回退 index.html</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="dlg.form.name" placeholder="如：内部官网" />
@@ -63,6 +73,14 @@
         <el-form-item label="限速 KB/s">
           <el-input-number v-model="dlg.form.speedLimit" :min="0" :step="64" controls-position="right" style="width: 140px" />
           <span class="tip">0 表示不限速（单连接上下行各限该值）</span>
+        </el-form-item>
+        <el-form-item label="日配额 MB">
+          <el-input-number v-model="dlg.form.quotaDailyMb" :min="0" :step="1024" controls-position="right" style="width: 140px" />
+          <span class="tip">0 表示不限；超限自动断开连接，窗口按自然日重置</span>
+        </el-form-item>
+        <el-form-item label="月配额 MB">
+          <el-input-number v-model="dlg.form.quotaMonthlyMb" :min="0" :step="10240" controls-position="right" style="width: 140px" />
+          <span class="tip">0 表示不限；窗口按自然月重置</span>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="dlg.form.enabled" />
@@ -89,6 +107,9 @@
               v{{ client.clientVersion }}
             </el-tag>
             <el-input v-model="client.name" placeholder="客户端名称" class="name-input" />
+            <el-select v-model="client.tags" multiple filterable allow-create default-first-option
+              :reserve-keyword="false" placeholder="分组标签" class="tags-select">
+            </el-select>
             <el-input v-model="client.clientKey" placeholder="clientKey（认证密钥）" class="key-input">
               <template #append>
                 <el-button :icon="CopyDocument" @click="copyKey(client.clientKey)" />
@@ -140,6 +161,15 @@
         <el-table-column label="限速" width="100">
           <template #default="{ row }">
             <span v-if="row.speedLimit">{{ row.speedLimit }} KB/s</span>
+            <span v-else class="dim">不限</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="配额用量" min-width="150">
+          <template #default="{ row }">
+            <span v-if="row.quotaDailyMb || row.quotaMonthlyMb">
+              {{ fmtBytes(row.quotaUsage?.dayBytes || 0) }}/{{ row.quotaDailyMb ? row.quotaDailyMb + 'MB' : '不限' }}（日）<br />
+              {{ fmtBytes(row.quotaUsage?.monthBytes || 0) }}/{{ row.quotaMonthlyMb ? row.quotaMonthlyMb + 'MB' : '不限' }}（月）
+            </span>
             <span v-else class="dim">不限</span>
           </template>
         </el-table-column>
@@ -196,14 +226,15 @@ const dlg = reactive({
 })
 
 function newForm() {
-  return { type: 'tcp' as string, inetPort: null as number | null, portTo: null as number | null, host: '', lan: '', name: '', allowIps: '', speedLimit: 0, enabled: true }
+  return { type: 'tcp' as string, inetPort: null as number | null, portTo: null as number | null, host: '', secretKey: '', lan: '', name: '', allowIps: '', speedLimit: 0, quotaDailyMb: 0, quotaMonthlyMb: 0, enabled: true }
 }
 
 const filtered = computed(() => {
   const k = kw.value.trim().toLowerCase()
   if (!k) return clients.value
   return clients.value.filter(c =>
-    (c.name || '').toLowerCase().includes(k) || (c.clientKey || '').toLowerCase().includes(k))
+    (c.name || '').toLowerCase().includes(k) || (c.clientKey || '').toLowerCase().includes(k)
+    || (c.tags || []).some(t => t.toLowerCase().includes(k)))
 })
 
 onMounted(load)
@@ -216,6 +247,7 @@ async function load() {
       clients.value = (resp.data || []).map((c: ClientDef) => ({
         name: c.name || '',
         clientKey: c.clientKey || '',
+        tags: c.tags || [],
         proxyMappings: (c.proxyMappings || []).map(m => ({
           inetPort: m.inetPort,
           lan: m.lan || '',
@@ -225,7 +257,11 @@ async function load() {
           allowIps: m.allowIps || '',
           enabled: m.enabled !== false,
           host: m.host || '',
+          secretKey: m.secretKey || '',
           speedLimit: m.speedLimit ?? 0,
+          quotaDailyMb: m.quotaDailyMb ?? 0,
+          quotaMonthlyMb: m.quotaMonthlyMb ?? 0,
+          quotaUsage: (m as any).quotaUsage || null,
           health: m.health || 'unknown',
           healthError: m.healthError || null
         })),
@@ -244,7 +280,7 @@ function addClient() {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
   const key = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
-  clients.value.push({ name: '', clientKey: key, proxyMappings: [], status: 0 })
+  clients.value.push({ name: '', clientKey: key, proxyMappings: [], tags: [], status: 0 })
 }
 
 function removeClient(index: number) {
@@ -279,10 +315,13 @@ function openEdit(ci: number, mi: number) {
     inetPort: m.inetPort,
     portTo: m.portTo ?? null,
     host: m.host || '',
+    secretKey: (m as any).secretKey || '',
     lan: m.lan || '',
     name: m.name || '',
     allowIps: m.allowIps || '',
     speedLimit: m.speedLimit ?? 0,
+    quotaDailyMb: m.quotaDailyMb ?? 0,
+    quotaMonthlyMb: m.quotaMonthlyMb ?? 0,
     enabled: m.enabled !== false
   }
   dlg.visible = true
@@ -295,17 +334,31 @@ function confirmMapping() {
       ElMessage.warning('请填写域名')
       return
     }
+  } else if (f.type === 'stcp') {
+    if (!f.secretKey.trim()) {
+      ElMessage.warning('请填写访问密钥')
+      return
+    }
+    if (!f.lan.includes(':')) {
+      ElMessage.warning('内网目标需为 ip:port 格式，如 192.168.1.99:80')
+      return
+    }
   } else {
     if (!f.inetPort) {
       ElMessage.warning('请填写公网端口')
       return
     }
-    if (f.portTo && f.portTo < f.inetPort) {
+    if (f.portTo && f.portTo < f.inetPort && f.type !== 'static_file') {
       ElMessage.warning('端口段结束端口需大于等于起始端口')
       return
     }
   }
-  if (!f.lan.includes(':')) {
+  if (f.type === 'static_file') {
+    if (!f.lan.trim()) {
+      ElMessage.warning('请填写服务端目录路径')
+      return
+    }
+  } else if (!f.lan.includes(':')) {
     ElMessage.warning('内网目标需为 ip:port 格式，如 192.168.1.99:80')
     return
   }
@@ -328,15 +381,18 @@ function confirmMapping() {
     }
   }
   const m: MappingDef = {
-    inetPort: f.type === 'http' ? null : f.inetPort,
+    inetPort: f.type === 'http' || f.type === 'stcp' ? null : f.inetPort,
     lan: f.lan.trim(),
     name: f.name.trim(),
     type: f.type,
-    portTo: f.type === 'http' ? null : (f.portTo ?? null),
+    portTo: f.type === 'http' || f.type === 'static_file' || f.type === 'stcp' ? null : (f.portTo ?? null),
     allowIps: f.allowIps.trim(),
     enabled: f.enabled,
     host: f.type === 'http' ? f.host.trim() : '',
-    speedLimit: f.speedLimit ?? 0
+    secretKey: f.type === 'stcp' ? f.secretKey.trim() : undefined,
+    speedLimit: f.speedLimit ?? 0,
+    quotaDailyMb: f.quotaDailyMb ?? 0,
+    quotaMonthlyMb: f.quotaMonthlyMb ?? 0
   }
   const target = clients.value[dlg.clientIndex]
   if (dlg.editIndex >= 0) {
@@ -352,8 +408,23 @@ function typeTag(type?: string) {
   switch (type) {
     case 'udp': return 'warning'
     case 'http': return 'success'
+    case 'static_file': return 'info'
+    case 'stcp': return 'danger'
     default: return 'primary'
   }
+}
+
+/** 字节格式化（配额用量展示用） */
+function fmtBytes(n: number) {
+  if (!n) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = n
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`
 }
 
 function healthTag(health?: string): { type: 'success' | 'danger' | 'info' | 'primary', text: string } {
@@ -378,13 +449,25 @@ async function saveClient(ci: number) {
     return
   }
   for (const m of c.proxyMappings) {
-    if (!m.lan.includes(':')) {
+    if ((m.type || 'tcp') === 'static_file') {
+      if (!m.lan.trim()) {
+        ElMessage.error(`客户端 ${c.clientKey} 的文件映射需要填写服务端目录路径`)
+        return
+      }
+    } else if (!m.lan.includes(':')) {
       ElMessage.error(`客户端 ${c.clientKey} 的映射需要 ip:port 格式的内网地址`)
       return
     }
     if (m.type === 'http') {
       if (!m.host || !m.host.trim()) {
         ElMessage.error(`客户端 ${c.clientKey} 的域名映射需要填写域名`)
+        return
+      }
+      continue
+    }
+    if ((m.type || 'tcp') === 'stcp') {
+      if (!(m as any).secretKey || !(m as any).secretKey.trim()) {
+        ElMessage.error(`客户端 ${c.clientKey} 的 STCP 映射需要填写访问密钥`)
         return
       }
       continue
@@ -478,6 +561,7 @@ async function exportConfig() {
 .client-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .name-input { width: 170px; }
 .key-input { width: 280px; }
+.tags-select { width: 200px; }
 .dim { color: #a6adba; font-size: 12px; }
 .mono { font-family: Menlo, Consolas, monospace; font-size: 12px; }
 .tip { color: #a6adba; font-size: 12px; margin-left: 8px; }

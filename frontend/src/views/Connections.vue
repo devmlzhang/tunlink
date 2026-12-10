@@ -60,12 +60,14 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import Layout from './Layout.vue'
+import { onRealtime, realtimeConnected } from '../realtime'
 import { api, type ConnectionInfo } from '../api'
 
 const connections = ref<ConnectionInfo[]>([])
 const loading = ref(false)
 const autoRefresh = ref(true)
 let timer: number | undefined
+let offRealtime: (() => void) | undefined
 
 function fmtTime(t: number) {
   if (!t) return '-'
@@ -124,15 +126,26 @@ function setupTimer() {
     timer = undefined
   }
   if (autoRefresh.value) {
-    timer = window.setInterval(load, 5000)
+    timer = window.setInterval(() => {
+      if (!realtimeConnected()) load()
+    }, 5000)
   }
 }
 
 onMounted(() => {
   load()
   setupTimer()
+  // 实时快照推送：连接列表随快照刷新（自动刷新关闭时也更新数据）
+  offRealtime = onRealtime((msg) => {
+    if (msg.type === 'snapshot' && msg.data?.connections && autoRefresh.value) {
+      connections.value = msg.data.connections
+    }
+  })
 })
-onUnmounted(() => timer && clearInterval(timer))
+onUnmounted(() => {
+  timer && clearInterval(timer)
+  offRealtime?.()
+})
 </script>
 
 <style scoped>

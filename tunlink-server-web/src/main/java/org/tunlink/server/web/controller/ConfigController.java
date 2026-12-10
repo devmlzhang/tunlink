@@ -27,6 +27,7 @@ import org.tunlink.server.AppContext;
 import org.tunlink.server.config.ClientDef;
 import org.tunlink.server.config.MappingDef;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.BackendHealth;
 import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.store.SqliteStore;
@@ -79,8 +80,9 @@ public class ConfigController {
 
     /**
      * 客户端列表；status/clientIp/clientVersion/protocolVersion/onlineTime（1 在线 / 0 离线）为响应时动态字段，不持久化。
+     * 供 /config/detail 与实时推送快照共用。
      */
-    private ApiResponse handleConfigDetail(FullHttpRequest request) {
+    public List<Map<String, Object>> clientDetail() {
         List<ClientDef> clients = app.config().getClients();
         List<Map<String, Object>> result = new java.util.ArrayList<>();
         for (ClientDef client : clients) {
@@ -97,23 +99,37 @@ public class ConfigController {
                 mm.put("allowIps", m.allowIps());
                 mm.put("enabled", m.enabledOrTrue());
                 mm.put("host", m.host());
+                mm.put("secretKey", m.secretKey() == null ? "" : m.secretKey());
                 mm.put("health", aggregateHealth(m)[0]);
                 mm.put("healthError", aggregateHealth(m)[1]);
+                // 流量配额：配置上限 + 当前窗口用量（键与 QuotaManager 一致）
+                mm.put("quotaDailyMb", m.quotaDailyMbOrZero());
+                mm.put("quotaMonthlyMb", m.quotaMonthlyMbOrZero());
+                mm.put("quotaUsage", app.quota().usageOf(
+                        org.tunlink.server.config.MappingDef.TYPE_HTTP.equals(m.typeOrDefault()) && m.host() != null
+                                ? "h:" + m.host() : "p:" + m.inetPort()));
                 mappings.add(mm);
             }
-            result.add(java.util.Map.of(
-                    "name", client.name() == null ? "" : client.name(),
-                    "clientKey", client.clientKey(),
-                    "proxyMappings", mappings,
-                    "status", online ? 1 : 0,
-                    "clientIp", online ? app.channels().channelRemoteIp(channel) : "",
-                    "clientVersion", online ? app.channels().channelClientVersion(channel) : "",
-                    "protocolVersion", online ? app.channels().channelProtocolVersion(channel) : 0,
-                    "onlineTime", online ? app.channels().channelOnlineTime(channel) : 0L,
-                    "latency", online ? app.latencyProbe().rttOf(client.clientKey()) : -1L,
-                    "lastRtt", online ? app.latencyProbe().lastRttOf(client.clientKey()) : -1L));
+            Map<String, Object> cm = new java.util.LinkedHashMap<>();
+            cm.put("name", client.name() == null ? "" : client.name());
+            cm.put("clientKey", client.clientKey());
+            cm.put("proxyMappings", mappings);
+            cm.put("tags", client.tagsOrEmpty());
+            cm.put("status", online ? 1 : 0);
+            cm.put("clientIp", online ? app.channels().channelRemoteIp(channel) : "");
+            cm.put("clientVersion", online ? app.channels().channelClientVersion(channel) : "");
+            cm.put("protocolVersion", online ? app.channels().channelProtocolVersion(channel) : 0);
+            cm.put("onlineTime", online ? app.channels().channelOnlineTime(channel) : 0L);
+            cm.put("latency", online ? app.latencyProbe().rttOf(client.clientKey()) : -1L);
+            cm.put("lastRtt", online ? app.latencyProbe().lastRttOf(client.clientKey()) : -1L);
+            result.add(cm);
         }
-        return ApiResponse.okData(result);
+        return result;
+    }
+
+    /** 客户端列表（REST 入口） */
+    private ApiResponse handleConfigDetail(FullHttpRequest request) {
+        return ApiResponse.okData(clientDetail());
     }
 
     /**
@@ -133,6 +149,8 @@ public class ConfigController {
         if (newKey == null) {
             return ApiResponse.invalidParams("轮换失败：客户端未确认新密钥（超时）或配置提交失败，原密钥仍然有效");
         }
+        app.audit().record("op.config", "admin", ApiRequests.currentIp(), clientKey,
+                "密钥在线轮换", AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okData(Map.of("clientKey", newKey));
     }
 
@@ -156,6 +174,8 @@ public class ConfigController {
             return ApiResponse.invalidParams("回滚失败: " + ex.getMessage());
         }
         app.events().info(EventRecorder.TYPE_SYSTEM, "", "配置已回滚到快照 #" + id);
+        app.audit().record("op.config", "admin", ApiRequests.currentIp(), "snapshot#" + id,
+                "配置回滚", AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("已回滚");
     }
 
@@ -187,6 +207,9 @@ public class ConfigController {
         // 端口绑定冲突提示：配置合法但部分端口被其他程序占用，对应映射暂不可用
         java.util.TreeSet<Integer> unbound = new java.util.TreeSet<>(app.config().getUserPorts());
         unbound.removeAll(app.boundUserPorts());
+        app.audit().record("op.config", "admin", ApiRequests.currentIp(),
+                clients.size() + " 个客户端", "配置更新（" + clients.size() + " 个客户端）",
+                AuditRecorder.RESULT_ACCEPT);
         if (!unbound.isEmpty()) {
             return ApiResponse.okWithWarning(null, "以下公网端口绑定失败（可能被其他程序占用），对应映射暂不可用: " + unbound);
         }

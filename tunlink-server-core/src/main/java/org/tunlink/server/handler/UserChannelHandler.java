@@ -26,6 +26,7 @@ import org.tunlink.protocol.ProxyMessage;
 import org.tunlink.server.AppContext;
 import org.tunlink.server.config.IpAllowlist;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.EventRecorder;
 
 import io.netty.buffer.ByteBuf;
@@ -83,6 +84,8 @@ public class UserChannelHandler extends SimpleChannelInboundHandler<ByteBuf> {
 
         if (cmdChannel == null) {
             // 该端口还没有代理客户端，或映射已停用
+            app.audit().record("conn.tcp", "", remoteIp(userChannel), String.valueOf(sa.getPort()),
+                    "客户端离线，无法转发", AuditRecorder.RESULT_DENY);
             app.events().warn(EventRecorder.TYPE_TUNNEL, "",
                     "端口 " + sa.getPort() + " 无在线客户端，用户请求被断开（来源 " + remoteIp(userChannel) + "）");
             VisitorErrorPageHandler.backendFail(userChannel,
@@ -93,6 +96,9 @@ public class UserChannelHandler extends SimpleChannelInboundHandler<ByteBuf> {
             if (entry != null && !IpAllowlist.allowed(remoteIp(userChannel), entry.allowIps())) {
                 LOG.warn("user channel rejected by allowlist, port {}, ip {}, rules {}",
                         sa.getPort(), remoteIp(userChannel), entry.allowIps());
+                app.audit().record("conn.tcp", entry.clientKey(), remoteIp(userChannel),
+                        String.valueOf(sa.getPort()), "白名单拒绝（规则 " + entry.allowIps() + "）",
+                        AuditRecorder.RESULT_DENY);
                 app.events().warn(EventRecorder.TYPE_SECURITY, "",
                         "端口 " + sa.getPort() + " 访问被白名单拒绝（来源 " + remoteIp(userChannel) + "）");
                 ctx.channel().close();
@@ -101,17 +107,36 @@ public class UserChannelHandler extends SimpleChannelInboundHandler<ByteBuf> {
             String userId = newUserId();
             String lanInfo = app.config().getLanInfo(sa.getPort());
             if (lanInfo == null) {
+                app.audit().record("conn.tcp", entry == null ? "" : entry.clientKey(),
+                        remoteIp(userChannel), String.valueOf(sa.getPort()), "映射不存在或已停用",
+                        AuditRecorder.RESULT_DENY);
                 VisitorErrorPageHandler.backendFail(userChannel,
                         "映射不存在或已停用");
+                return;
+            }
+            // 多后端负载均衡：逗号分隔列表轮询选择一个（单后端直通）
+            lanInfo = app.backendSelector().select(lanInfo);
+            // 流量配额：超限映射拒绝新连接（窗口重置前持续拒绝）
+            if (!app.quota().allowed(app.quota().keyOf(userChannel))) {
+                app.audit().record("conn.tcp", entry == null ? "" : entry.clientKey(),
+                        remoteIp(userChannel), String.valueOf(sa.getPort()), "流量配额超限",
+                        AuditRecorder.RESULT_DENY);
+                app.events().warn(EventRecorder.TYPE_ALARM, "",
+                        "端口 " + sa.getPort() + " 流量配额已超限，新连接被拒绝（来源 " + remoteIp(userChannel) + "）");
+                VisitorErrorPageHandler.writeAndClose(userChannel, 429, "流量配额已超限",
+                        "该端口映射的流量配额已用尽，窗口重置前暂时不可用");
                 return;
             }
             // 用户连接不可读，等待代理客户端真实服务器连接成功后再恢复
             userChannel.config().setOption(ChannelOption.AUTO_READ, false);
             // 每映射限速（KB/s，0 不限）
             app.speedLimit().apply(userChannel, sa.getPort(), null);
-            app.channels().addUserChannelToCmdChannel(cmdChannel, userId, userChannel);
+            app.channels().addUserChannelToCmdChannel(cmdChannel, userId, userChannel, lanInfo);
             // CONNECT(uri=userId, data=lanInfo)：通知客户端连接真实服务器
             cmdChannel.writeAndFlush(new ProxyMessage(ProxyMessage.TYPE_CONNECT, 0, userId, lanInfo.getBytes()));
+            app.audit().record("conn.tcp", app.channels().channelClientKey(cmdChannel),
+                    remoteIp(userChannel), String.valueOf(sa.getPort()), "转发到 " + lanInfo,
+                    AuditRecorder.RESULT_ACCEPT);
             LOG.debug("user channel active {}, userId {}, lanInfo {}", userChannel, userId, lanInfo);
         }
         super.channelActive(ctx);

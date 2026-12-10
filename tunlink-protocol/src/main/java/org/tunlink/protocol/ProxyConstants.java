@@ -33,8 +33,14 @@ public interface ProxyConstants {
 
     AttributeKey<String> CLIENT_KEY = AttributeKey.newInstance("client_key");
 
-    /** CONNECT 消息 uri 格式：userId@clientKey */
+    /** CONNECT 消息 uri 格式：userId@clientKey；STCP 访客为 userId@clientKey@secretKey */
     String CONNECT_URI_SEPARATOR = "@";
+
+    /** STCP 访客通道标记（三段 CONNECT uri 的连接，服务端内部） */
+    AttributeKey<Boolean> STCP_VISITOR = AttributeKey.newInstance("stcp_visitor");
+
+    /** STCP 访客绑定完成前缓冲的 TRANSFER 数据（服务端，绑定后冲刷给提供方数据通道） */
+    AttributeKey<java.util.List<byte[]>> STCP_PENDING = AttributeKey.newInstance("stcp_pending");
 
     /** UDP 映射的 lanInfo 前缀（服务端→客户端），如 udp://1.2.3.4:53 */
     String LAN_INFO_UDP_PREFIX = "udp://";

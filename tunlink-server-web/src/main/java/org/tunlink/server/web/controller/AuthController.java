@@ -20,6 +20,7 @@ import java.util.Map;
 
 import org.tunlink.common.Json;
 import org.tunlink.server.AppContext;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.store.SqliteStore;
 import org.tunlink.server.web.ApiDispatcher;
@@ -90,8 +91,12 @@ public class AuthController {
         }
 
         if (loginGuard.check(username, password, ip)) {
+            app.audit().record("auth.login", username, ip, "", "登录成功",
+                    AuditRecorder.RESULT_ACCEPT);
             return ApiResponse.okData(sessions.create(ip));
         }
+        app.audit().record("auth.login", username, ip, "", "密码错误或账号不存在",
+                AuditRecorder.RESULT_DENY);
         return ApiResponse.invalidParams("Error username or password");
     }
 
@@ -116,6 +121,8 @@ public class AuthController {
         }
         store.setSetting(LoginGuard.KEY_PASSWORD, newPassword);
         app.events().info(EventRecorder.TYPE_SYSTEM, "", "管理密码已修改");
+        app.audit().record("op.settings", "admin", ApiRequests.currentIp(), "password",
+                "管理密码修改", AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("密码已修改，下次登录生效");
     }
 
@@ -133,6 +140,9 @@ public class AuthController {
         boolean kicked = sessions.kick(token);
         app.events().info(EventRecorder.TYPE_SYSTEM, "",
                 kicked ? "管理员强制下线了一个登录会话" : "强制下线失败：会话不存在");
+        app.audit().record("op.security", "admin", ApiRequests.currentIp(), "session",
+                kicked ? "强制下线会话 " + token : "强制下线失败（会话不存在）",
+                kicked ? AuditRecorder.RESULT_ACCEPT : AuditRecorder.RESULT_DENY);
         return kicked ? ApiResponse.okMessage("已下线") : ApiResponse.invalidParams("会话不存在");
     }
 }

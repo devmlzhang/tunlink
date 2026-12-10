@@ -29,10 +29,12 @@ import org.tunlink.common.Json;
 import org.tunlink.server.store.SqliteStore;
 
 /**
- * 告警通知：事件达到级别阈值时异步推送 Webhook（飞书/钉钉/自定义 URL）。
+ * 告警通知：事件达到级别阈值时异步推送 Webhook，支持飞书/钉钉/Telegram 机器人与自定义 JSON。
  *
- * <p>设置项（settings 表）：alarm.enabled（1/0）、alarm.url、alarm.minLevel（warn/error）。
- * 推送体：{time, level, type, clientKey, message}；失败只记日志，重试由用户侧重发事件验证。
+ * <p>设置项（settings 表）：alarm.enabled（1/0）、alarm.url、alarm.minLevel（warn/error）、
+ * alarm.channel（auto/feishu/dingtalk/telegram/custom，auto 按 URL 特征自动识别）。
+ * 飞书/钉钉/Telegram 渠道按各自机器人消息格式组包；custom 发送原生告警 JSON
+ * {time, level, type, clientKey, message}；失败只记日志，重试由用户侧重发事件验证。
  *
  */
 public class AlarmNotifier {
@@ -43,6 +45,7 @@ public class AlarmNotifier {
     public static final String KEY_ENABLED = "alarm.enabled";
     public static final String KEY_URL = "alarm.url";
     public static final String KEY_MIN_LEVEL = "alarm.minLevel";
+    public static final String KEY_CHANNEL = "alarm.channel";
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -52,14 +55,14 @@ public class AlarmNotifier {
     /** 事件记录器（其持久化线程用于异步推送，AppContext 装配时补环注入） */
     private EventRecorder events;
 
-    private volatile Config config = new Config(false, "", "warn");
+    private volatile Config config = new Config(false, "", "warn", "auto");
 
     public AlarmNotifier(SqliteStore store) {
         this.store = store;
     }
 
-    /** 当前告警配置（enabled/url/minLevel） */
-    record Config(boolean enabled, String url, String minLevel) {
+    /** 当前告警配置（enabled/url/minLevel/channel） */
+    record Config(boolean enabled, String url, String minLevel, String channel) {
     }
 
     /** 注入事件记录器（推送任务复用其持久化线程，AppContext 装配时补环调用） */
@@ -76,7 +79,8 @@ public class AlarmNotifier {
         config = new Config(
                 "1".equals(settings.getOrDefault(KEY_ENABLED, "0")),
                 settings.getOrDefault(KEY_URL, ""),
-                settings.getOrDefault(KEY_MIN_LEVEL, "warn"));
+                settings.getOrDefault(KEY_MIN_LEVEL, "warn"),
+                settings.getOrDefault(KEY_CHANNEL, "auto"));
     }
 
     /**
@@ -102,12 +106,13 @@ public class AlarmNotifier {
 
     private void push(EventRecorder.Event event, String url) {
         try {
-            String body = Json.toJson(Map.of(
-                    "time", event.time(),
-                    "level", event.level(),
-                    "type", event.type(),
-                    "clientKey", event.clientKey(),
-                    "message", event.message()));
+            String channel = resolveChannel(config.channel(), url);
+            if ("telegram".equals(channel) && extractTelegramChatId(url).isEmpty()) {
+                LOG.warn("alarm telegram push skipped, url must carry chat_id param, url {}", url);
+                return;
+            }
+            String body = buildBody(channel, url, event.time(), event.level(),
+                    event.type(), event.clientKey(), event.message());
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(10))
@@ -116,9 +121,10 @@ public class AlarmNotifier {
                     .build();
             HttpResponse<String> resp = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() >= 300) {
-                LOG.warn("alarm webhook push failed, status {}, url {}", resp.statusCode(), url);
+                LOG.warn("alarm webhook push failed, status {}, channel {}, url {}",
+                        resp.statusCode(), channel, url);
             } else {
-                LOG.info("alarm webhook pushed, level {}, url {}", event.level(), url);
+                LOG.info("alarm webhook pushed, channel {}, level {}, url {}", channel, event.level(), url);
             }
         } catch (Exception e) {
             LOG.warn("alarm webhook push error, url {}, {}", url, e.getMessage());
@@ -138,13 +144,14 @@ public class AlarmNotifier {
         if (target == null || target.isBlank()) {
             return new TestResult(false, "未配置 Webhook 地址");
         }
+        String channel = resolveChannel(c.channel(), target);
+        if ("telegram".equals(channel) && extractTelegramChatId(target).isEmpty()) {
+            return new TestResult(false, "Telegram 渠道需在 URL 携带 chat_id 参数");
+        }
         try {
-            String body = Json.toJson(Map.of(
-                    "time", System.currentTimeMillis(),
-                    "level", "info",
-                    "type", EventRecorder.TYPE_ALARM,
-                    "clientKey", "",
-                    "message", "Tunlink告警测试：如果你收到这条消息，说明 Webhook 配置生效了"));
+            String body = buildBody(channel, target, System.currentTimeMillis(), "info",
+                    EventRecorder.TYPE_ALARM, "",
+                    "Tunlink告警测试：如果你收到这条消息，说明告警渠道配置生效了（" + channel + "）");
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(target))
                     .timeout(Duration.ofSeconds(10))
@@ -159,6 +166,69 @@ public class AlarmNotifier {
         } catch (Exception e) {
             return new TestResult(false, e.getMessage() == null ? e.toString() : e.getMessage());
         }
+    }
+
+    /**
+     * 解析实际推送渠道：显式配置（feishu/dingtalk/telegram/custom）优先，
+     * auto 按 URL 特征识别（飞书/钉钉/Telegram 机器人地址），其余走自定义 JSON。
+     */
+    static String resolveChannel(String channel, String url) {
+        if (channel != null && !channel.isBlank() && !"auto".equals(channel)) {
+            return channel;
+        }
+        String u = url == null ? "" : url;
+        if (u.contains("open.feishu.cn")) {
+            return "feishu";
+        }
+        if (u.contains("oapi.dingtalk.com")) {
+            return "dingtalk";
+        }
+        if (u.contains("api.telegram.org")) {
+            return "telegram";
+        }
+        return "custom";
+    }
+
+    /**
+     * 组装渠道推送体：飞书/钉钉/Telegram 按各自机器人消息格式组包（纯文本摘要），
+     * custom 发送原生告警 JSON {time, level, type, clientKey, message}。
+     */
+    static String buildBody(String channel, String url, Object time, String level,
+            String type, String clientKey, String message) {
+        String text = "[Tunlink " + level + "] " + message
+                + (clientKey == null || clientKey.isBlank() ? "" : "（客户端 " + clientKey + "）");
+        return switch (channel) {
+            case "feishu" -> Json.toJson(Map.of(
+                    "msg_type", "text", "content", Map.of("text", text)));
+            case "dingtalk" -> Json.toJson(Map.of(
+                    "msgtype", "text", "text", Map.of("content", text)));
+            case "telegram" -> Json.toJson(Map.of(
+                    "chat_id", extractTelegramChatId(url), "text", text));
+            default -> Json.toJson(Map.of(
+                    "time", time, "level", level, "type", type,
+                    "clientKey", clientKey, "message", message));
+        };
+    }
+
+    /** 从 Telegram URL 的查询串提取 chat_id（如 .../sendMessage?chat_id=123456），缺失返回空串 */
+    static String extractTelegramChatId(String url) {
+        try {
+            String query = URI.create(url).getRawQuery();
+            if (query == null || query.isBlank()) {
+                return "";
+            }
+            for (String pair : query.split("&")) {
+                int eq = pair.indexOf('=');
+                if (eq > 0 && "chat_id".equals(java.net.URLDecoder.decode(pair.substring(0, eq),
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+                    return java.net.URLDecoder.decode(pair.substring(eq + 1),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("telegram chat_id parse failed, url {}", url);
+        }
+        return "";
     }
 
     private int levelRank(String level) {

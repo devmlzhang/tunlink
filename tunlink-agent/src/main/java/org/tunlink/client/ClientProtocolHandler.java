@@ -317,8 +317,9 @@ public class ClientProtocolHandler extends SimpleChannelInboundHandler<ProxyMess
     @Override
     public void channelInactive(ChannelHandlerContext ctx) throws Exception {
         if (DataChannelPool.getCmdChannel() == ctx.channel()) {
-            // 指令通道断开：清空全部真实连接并触发重连
-            DataChannelPool.setCmdChannel(null);
+            // 指令通道断开：清空池内旧服务端数据通道与全部真实连接并触发重连
+            DataChannelPool.setCmdChannel(null, null, 0);
+            DataChannelPool.clearPool();
             RealServerRegistry.clearAll();
             channelStatusListener.channelInactive(ctx);
         } else {

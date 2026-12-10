@@ -36,6 +36,27 @@ public final class ApiRequests {
     private ApiRequests() {
     }
 
+    /** 请求来源 IP（WebFrontController dispatch 前设置，审计埋点读取） */
+    private static final ThreadLocal<String> CURRENT_IP = new ThreadLocal<>();
+
+    /** 记录请求来源 IP（ApiDispatcher 调用） */
+    public static void setCurrentIp(String ip) {
+        CURRENT_IP.set(ip);
+    }
+
+    /** 读取当前请求来源 IP（不清除；管理操作审计用） */
+    public static String currentIp() {
+        String ip = CURRENT_IP.get();
+        return ip == null ? "" : ip;
+    }
+
+    /** 读取并清除请求来源 IP（登录接口消费，避免残留影响下一个请求） */
+    public static String takeCurrentIp() {
+        String ip = CURRENT_IP.get();
+        CURRENT_IP.remove();
+        return ip == null ? "" : ip;
+    }
+
     /** 读取请求 body（UTF-8 文本；JSON 接口约定 body 为 JSON） */
     public static String body(FullHttpRequest request) {
         byte[] buf = new byte[request.content().readableBytes()];

@@ -23,6 +23,7 @@ import java.util.Map;
 import org.tunlink.common.Json;
 import org.tunlink.server.AppContext;
 import org.tunlink.server.config.ProxyConfig;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.ssl.CertificateStore;
 import org.tunlink.server.store.SqliteStore;
@@ -167,6 +168,9 @@ public class CertController {
         app.certs().reload();
         app.events().info(EventRecorder.TYPE_SYSTEM, "",
                 "证书上传成功：" + primary + "（类型 " + type + "，覆盖域名 " + String.join(", ", domains) + "）");
+        app.audit().record("op.cert", "admin", ApiRequests.currentIp(), primary.toLowerCase(),
+                "证书上传（类型 " + type + "，覆盖域名 " + String.join(", ", domains) + "）",
+                AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okData(java.util.Map.of("id", id, "domains", domains));
     }
 
@@ -189,6 +193,8 @@ public class CertController {
         app.certs().reload();
         if (row != null) {
             app.events().info(EventRecorder.TYPE_SYSTEM, "", "证书删除：" + row.domain());
+            app.audit().record("op.cert", "admin", ApiRequests.currentIp(), row.domain(),
+                    "证书删除（#" + row.id() + "）", AuditRecorder.RESULT_ACCEPT);
         }
         return ApiResponse.okMessage("success");
     }
@@ -207,6 +213,8 @@ public class CertController {
         }
         store.setCertEnabled(n.longValue(), enabled);
         app.certs().reload();
+        app.audit().record("op.cert", "admin", ApiRequests.currentIp(), "cert#" + n.longValue(),
+                enabled ? "证书启用" : "证书停用", AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("success");
     }
 

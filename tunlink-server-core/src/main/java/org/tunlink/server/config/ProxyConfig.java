@@ -88,7 +88,8 @@ public class ProxyConfig {
      * @param allowIps 访问白名单（原样存储，空表示不限制）
      * @param clientKey 所属客户端密钥
      */
-    public record PortEntry(String lan, String type, String allowIps, String clientKey, int speedLimit) {
+    public record PortEntry(String lan, String type, String allowIps, String clientKey, int speedLimit,
+            long quotaDailyMb, long quotaMonthlyMb) {
     }
 
     private final List<ConfigChangedListener> configChangedListeners = new ArrayList<>();
@@ -203,15 +204,40 @@ public class ProxyConfig {
                         throw new IllegalArgumentException("域名映射重复: " + host);
                     }
                     newHostEntries.put(host, new PortEntry(mapping.lan(), type,
-                            normalizeAllowIps(mapping.allowIps()), clientKey, mapping.speedLimitOrZero()));
+                            normalizeAllowIps(mapping.allowIps()), clientKey, mapping.speedLimitOrZero(),
+                            mapping.quotaDailyMbOrZero(), mapping.quotaMonthlyMbOrZero()));
+                    continue;
+                }
+
+                if (MappingDef.TYPE_STATIC_FILE.equals(type)) {
+                    // 静态文件映射：服务端本机目录直接对外服务，不经过代理客户端，仅单端口
+                    int sfPort = mapping.inetPort();
+                    Map<Integer, String> sfTypePorts = occupied.computeIfAbsent(type, k -> new HashMap<>());
+                    String sfPrev = sfTypePorts.putIfAbsent(sfPort, clientKey);
+                    if (sfPrev != null) {
+                        throw new IllegalArgumentException("同类型(" + type + ")公网端口不能重复: " + sfPort
+                                + "，已属于客户端 " + sfPrev);
+                    }
+                    ports.add(sfPort);
+                    newPortEntries.put(sfPort, new PortEntry(mapping.lan().trim(), type,
+                            normalizeAllowIps(mapping.allowIps()), clientKey, mapping.speedLimitOrZero(),
+                            mapping.quotaDailyMbOrZero(), mapping.quotaMonthlyMbOrZero()));
+                    continue;
+                }
+
+                if (MappingDef.TYPE_STCP.equals(type)) {
+                    // STCP 加密映射：不占公网端口，访客凭 secretKey 经指令端口配对（lan 校验已通过）
                     continue;
                 }
 
                 int base = mapping.inetPort();
                 int size = mapping.rangeSize();
-                String[] lanParts = mapping.lan().split(":", 2);
-                String lanIp = lanParts[0];
-                int lanPort = Integer.parseInt(lanParts[1]);
+                // 多后端：lan 支持逗号分隔（ip:port,ip:port），端口段展开时对每个后端同步偏移
+                List<String[]> backends = new java.util.ArrayList<>();
+                for (String backend : mapping.lan().split(",")) {
+                    String[] p = backend.trim().split(":", 2);
+                    backends.add(new String[] {p[0], p[1]});
+                }
                 Map<Integer, String> typePorts = occupied.computeIfAbsent(type, k -> new HashMap<>());
                 for (int i = 0; i < size; i++) {
                     int port = base + i;
@@ -221,9 +247,17 @@ public class ProxyConfig {
                                 + "，已属于客户端 " + prev);
                     }
                     ports.add(port);
-                    String lan = lanIp + ":" + (lanPort + i);
-                    newPortEntries.put(port, new PortEntry(lan, type, normalizeAllowIps(mapping.allowIps()),
-                            clientKey, mapping.speedLimitOrZero()));
+                    StringBuilder lan = new StringBuilder();
+                    for (int b = 0; b < backends.size(); b++) {
+                        if (b > 0) {
+                            lan.append(',');
+                        }
+                        lan.append(backends.get(b)[0]).append(':')
+                                .append(Integer.parseInt(backends.get(b)[1]) + i);
+                    }
+                    newPortEntries.put(port, new PortEntry(lan.toString(), type,
+                            normalizeAllowIps(mapping.allowIps()), clientKey, mapping.speedLimitOrZero(),
+                            mapping.quotaDailyMbOrZero(), mapping.quotaMonthlyMbOrZero()));
                 }
             }
         }
@@ -297,6 +331,16 @@ public class ProxyConfig {
         return hostEntries.get(h);
     }
 
+    /** 端口条目快照（Prometheus 指标导出等只读遍历用） */
+    public java.util.Map<Integer, PortEntry> portEntrySnapshot() {
+        return Map.copyOf(portEntries);
+    }
+
+    /** 域名条目快照（Prometheus 指标导出等只读遍历用，键为小写域名） */
+    public java.util.Map<String, PortEntry> hostEntrySnapshot() {
+        return Map.copyOf(hostEntries);
+    }
+
     public boolean hasHttpMappings() {
         return !hostEntries.isEmpty();
     }
@@ -312,6 +356,32 @@ public class ProxyConfig {
         return entry == null ? null : entry.lan();
     }
 
+    /**
+     * STCP 访客校验：返回 clientKey + secretKey 匹配的 stcp 映射 lan（不匹配返回 null）。
+     * 密钥比较使用常数时间算法。
+     */
+    public String matchStcpLan(String clientKey, String secretKey) {
+        if (clientKey == null || secretKey == null) {
+            return null;
+        }
+        for (ClientDef client : clients) {
+            if (!clientKey.equals(client.clientKey())) {
+                continue;
+            }
+            for (MappingDef mapping : client.proxyMappings()) {
+                if (!MappingDef.TYPE_STCP.equals(mapping.typeOrDefault()) || mapping.secretKey() == null) {
+                    continue;
+                }
+                if (java.security.MessageDigest.isEqual(
+                        mapping.secretKey().trim().getBytes(StandardCharsets.UTF_8),
+                        secretKey.getBytes(StandardCharsets.UTF_8))) {
+                    return mapping.lan();
+                }
+            }
+        }
+        return null;
+    }
+
     /** 需要绑定在代理服务器上的用户请求端口（仅启用的映射，已按类型展开） */
     public List<Integer> getUserPorts() {
         return new ArrayList<>(portEntries.keySet());
@@ -323,29 +393,57 @@ public class ProxyConfig {
     private void validateMapping(MappingDef mapping) {
         String type = mapping.typeOrDefault();
         if (!MappingDef.TYPE_TCP.equals(type) && !MappingDef.TYPE_UDP.equals(type)
-                && !MappingDef.TYPE_HTTP.equals(type)) {
-            throw new IllegalArgumentException("映射类型仅支持 tcp/udp/http: " + type);
+                && !MappingDef.TYPE_HTTP.equals(type) && !MappingDef.TYPE_STATIC_FILE.equals(type)
+                && !MappingDef.TYPE_STCP.equals(type)) {
+            throw new IllegalArgumentException("映射类型仅支持 tcp/udp/http/static_file/stcp: " + type);
         }
+
+        if (MappingDef.TYPE_STATIC_FILE.equals(type)) {
+            // 静态文件映射：lan 为服务端本机目录路径（非 ip:port），仅支持单端口
+            if (mapping.lan() == null || mapping.lan().isBlank()) {
+                throw new IllegalArgumentException("静态文件映射必须填写服务端目录路径");
+            }
+            Integer sfPort = mapping.inetPort();
+            if (sfPort == null || sfPort <= 0 || sfPort > 65535) {
+                throw new IllegalArgumentException("公网端口非法: " + sfPort);
+            }
+            Integer sfPortTo = mapping.portTo();
+            if (sfPortTo != null && sfPortTo != sfPort) {
+                throw new IllegalArgumentException("静态文件映射不支持端口段: " + sfPortTo);
+            }
+            return;
+        }
+
         String lan = mapping.lan();
         if (lan == null || !lan.contains(":")) {
-            throw new IllegalArgumentException("内网代理信息格式必须为 ip:port: " + lan);
+            throw new IllegalArgumentException("内网代理信息格式必须为 ip:port（多后端逗号分隔）: " + lan);
         }
-        String[] lanParts = lan.split(":", 2);
-        if (lanParts[0].isBlank()) {
-            throw new IllegalArgumentException("内网代理信息 ip 不能为空: " + lan);
-        }
-        try {
-            int lanPort = Integer.parseInt(lanParts[1].trim());
-            if (lanPort <= 0 || lanPort > 65535) {
-                throw new NumberFormatException();
+        for (String backend : lan.split(",")) {
+            String[] lanParts = backend.trim().split(":", 2);
+            if (lanParts[0].isBlank() || lanParts.length < 2) {
+                throw new IllegalArgumentException("内网代理信息 ip 不能为空: " + lan);
             }
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("内网代理信息端口非法: " + lan);
+            try {
+                int lanPort = Integer.parseInt(lanParts[1].trim());
+                if (lanPort <= 0 || lanPort > 65535) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("内网代理信息端口非法: " + lan);
+            }
         }
 
         if (MappingDef.TYPE_HTTP.equals(type)) {
             if (mapping.host() == null || mapping.host().isBlank()) {
                 throw new IllegalArgumentException("域名映射必须填写 host");
+            }
+            return;
+        }
+
+        if (MappingDef.TYPE_STCP.equals(type)) {
+            // STCP 映射：lan 为提供方内网 ip:port（上方已校验），必须有访问密钥
+            if (mapping.secretKey() == null || mapping.secretKey().isBlank()) {
+                throw new IllegalArgumentException("STCP 映射必须填写访问密钥 secretKey");
             }
             return;
         }

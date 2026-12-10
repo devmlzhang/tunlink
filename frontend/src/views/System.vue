@@ -78,6 +78,18 @@
         <el-form-item label="Webhook 地址">
           <el-input v-model="alarm.url" placeholder="http://...（飞书/钉钉机器人或任意接收 JSON POST 的地址）" />
         </el-form-item>
+        <el-form-item label="推送渠道">
+          <el-select v-model="alarm.channel" style="width: 200px">
+            <el-option label="自动识别" value="auto" />
+            <el-option label="飞书机器人" value="feishu" />
+            <el-option label="钉钉机器人" value="dingtalk" />
+            <el-option label="Telegram" value="telegram" />
+            <el-option label="自定义 JSON" value="custom" />
+          </el-select>
+          <span v-if="alarm.channel === 'telegram'" class="alarm-hint" style="margin-left: 8px">
+            URL 需携带 chat_id 参数，如 .../sendMessage?chat_id=123456
+          </span>
+        </el-form-item>
         <el-form-item label="触发级别">
           <el-select v-model="alarm.minLevel" style="width: 200px">
             <el-option label="警告及以上" value="warn" />
@@ -87,7 +99,7 @@
         <el-form-item>
           <el-button type="primary" :loading="savingAlarm" @click="saveAlarm">保存设置</el-button>
           <el-button @click="testAlarm">发送测试</el-button>
-          <span class="alarm-hint">推送体：{"time","level","type","clientKey","message"}</span>
+          <span class="alarm-hint">飞书/钉钉/Telegram 自动按机器人格式组包；自定义渠道推送体：{"time","level","type","clientKey","message"}</span>
         </el-form-item>
       </el-form>
     </el-card>
@@ -120,7 +132,7 @@ const info = ref<SystemInfo>({
 })
 let timer: number | undefined
 
-const alarm = reactive({ enabled: false, url: '', minLevel: 'warn' })
+const alarm = reactive({ enabled: false, url: '', minLevel: 'warn', channel: 'auto' })
 const savingAlarm = ref(false)
 
 async function loadAlarm() {
@@ -129,6 +141,7 @@ async function loadAlarm() {
     alarm.enabled = resp.data['alarm.enabled'] === '1'
     alarm.url = resp.data['alarm.url'] || ''
     alarm.minLevel = resp.data['alarm.minLevel'] || 'warn'
+    alarm.channel = resp.data['alarm.channel'] || 'auto'
   }
 }
 
@@ -138,6 +151,7 @@ async function saveAlarm() {
     await api.settingsUpdate('alarm.enabled', alarm.enabled ? '1' : '0')
     await api.settingsUpdate('alarm.url', alarm.url.trim())
     await api.settingsUpdate('alarm.minLevel', alarm.minLevel)
+    await api.settingsUpdate('alarm.channel', alarm.channel)
     ElMessage.success('已保存')
   } finally {
     savingAlarm.value = false

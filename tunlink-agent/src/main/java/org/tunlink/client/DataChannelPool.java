@@ -47,11 +47,15 @@ public class DataChannelPool {
 
     private static volatile Channel cmdChannel;
 
+    /** 当前指令通道所在服务端地址（多服务端故障切换时数据通道必须跟随同一台） */
+    private static volatile String serverHost;
+    private static volatile int serverPort;
+
     private DataChannelPool() {
     }
 
     /**
-     * 借用一条数据通道；池空时新建连接（异步）。
+     * 借用一条数据通道；池空时新建连接（异步，连接到指令通道所在服务端）。
      */
     public static void borrow(Bootstrap proxyBootstrap, BorrowListener listener) {
         Channel channel = POOL.poll();
@@ -61,13 +65,14 @@ public class DataChannelPool {
         }
 
         AppProperties props = AppProperties.getInstance();
-        proxyBootstrap.connect(props.getStringValue("server.host", "127.0.0.1"),
-                props.getIntValue("server.port", 4900))
+        String host = serverHost != null ? serverHost : props.getStringValue("server.host", "127.0.0.1");
+        int port = serverHost != null ? serverPort : props.getIntValue("server.port", 4900);
+        proxyBootstrap.connect(host, port)
                 .addListener(future -> {
                     if (future.isSuccess()) {
                         listener.success(((io.netty.channel.ChannelFuture) future).channel());
                     } else {
-                        LOG.warn("connect proxy server failed", future.cause());
+                        LOG.warn("connect proxy server {}:{} failed", host, port, future.cause());
                         listener.error(future.cause());
                     }
                 });
@@ -91,8 +96,27 @@ public class DataChannelPool {
         POOL.remove(channel);
     }
 
-    public static void setCmdChannel(Channel channel) {
+    public static void setCmdChannel(Channel channel, String host, int port) {
         cmdChannel = channel;
+        if (host != null) {
+            serverHost = host;
+            serverPort = port;
+        }
+    }
+
+    /**
+     * 清空并关闭池内全部数据通道（指令通道断开/切换服务端后，旧服务端的通道全部失效）。
+     */
+    public static void clearPool() {
+        Channel ch;
+        int count = 0;
+        while ((ch = POOL.poll()) != null) {
+            ch.close();
+            count++;
+        }
+        if (count > 0) {
+            LOG.info("cleared pooled data channels after cmd channel switch, {}", count);
+        }
     }
 
     public static Channel getCmdChannel() {

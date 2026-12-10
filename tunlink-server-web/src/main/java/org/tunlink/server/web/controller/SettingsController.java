@@ -21,6 +21,7 @@ import java.util.Map;
 import org.tunlink.common.Json;
 import org.tunlink.server.AppContext;
 import org.tunlink.server.metrics.AlarmNotifier;
+import org.tunlink.server.metrics.AuditRecorder;
 import org.tunlink.server.metrics.EventRecorder;
 import org.tunlink.server.store.SqliteStore;
 import org.tunlink.server.web.ApiRequests;
@@ -65,7 +66,9 @@ public class SettingsController {
         }
         String key = params.get("key");
         java.util.Set<String> allowed = java.util.Set.of(
-                AlarmNotifier.KEY_ENABLED, AlarmNotifier.KEY_URL, AlarmNotifier.KEY_MIN_LEVEL);
+                AlarmNotifier.KEY_ENABLED, AlarmNotifier.KEY_URL,
+                AlarmNotifier.KEY_MIN_LEVEL, AlarmNotifier.KEY_CHANNEL,
+                org.tunlink.server.web.PrometheusHandler.KEY_TOKEN);
         if (!allowed.contains(key)) {
             return ApiResponse.invalidParams("不支持的设置项: " + key);
         }
@@ -77,6 +80,9 @@ public class SettingsController {
         app.alarms().reload();
         app.events().info(EventRecorder.TYPE_SYSTEM, "",
                 "设置更新：" + key + " = " + ("alarm.url".equals(key) ? "******" : params.get("value")));
+        app.audit().record("op.settings", "admin", ApiRequests.currentIp(), key,
+                "设置更新" + ("alarm.url".equals(key) ? "（值已脱敏）"
+                        : "：" + params.get("value")), AuditRecorder.RESULT_ACCEPT);
         return ApiResponse.okMessage("success");
     }
 

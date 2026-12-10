@@ -41,7 +41,7 @@
       </el-table>
       <div class="foot">
         <span class="muted">共 {{ filtered.length }} 条（服务端保留最近 1000 条）</span>
-        <span class="muted">每 5 秒自动刷新</span>
+        <span class="muted">实时推送，断线自动回退轮询</span>
       </div>
     </el-card>
   </Layout>
@@ -51,6 +51,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
+import { onRealtime, realtimeConnected } from '../realtime'
 import Layout from './Layout.vue'
 import { api, type EventItem } from '../api'
 
@@ -59,6 +60,17 @@ const loading = ref(false)
 const level = ref('')
 const kw = ref('')
 let timer: number | undefined
+let offRealtime: (() => void) | undefined
+
+/** 实时事件下发：与当前级别过滤匹配且比列表首条新时插入队首 */
+function onPushedEvent(data: any) {
+  if (!data || typeof data.time !== 'number') return
+  if (level.value && data.level !== level.value) return
+  const first = events.value[0]
+  if (first && data.time < first.time) return
+  events.value.unshift(data as EventItem)
+  if (events.value.length > 1000) events.value.pop()
+}
 
 const filtered = computed(() => {
   const k = kw.value.trim().toLowerCase()
@@ -109,9 +121,18 @@ async function clearAll() {
 
 onMounted(() => {
   load()
-  timer = window.setInterval(load, 5000)
+  // 实时事件推送：WS 未连接时回退 5s 轮询
+  offRealtime = onRealtime((msg) => {
+    if (msg.type === 'event') onPushedEvent(msg.data)
+  })
+  timer = window.setInterval(() => {
+    if (!realtimeConnected()) load()
+  }, 5000)
 })
-onUnmounted(() => timer && clearInterval(timer))
+onUnmounted(() => {
+  timer && clearInterval(timer)
+  offRealtime?.()
+})
 </script>
 
 <style scoped>

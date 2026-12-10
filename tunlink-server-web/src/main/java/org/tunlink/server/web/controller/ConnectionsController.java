@@ -48,6 +48,19 @@ public class ConnectionsController {
         // 连接查看器
         registry.register("/connections/list", req -> ApiResponse.okData(app.channels().listConnections()));
         registry.register("/connections/kick", this::handleConnectionKick);
+        // 访问日志：body {"limit":200,"clientKey":"","port":null}
+        registry.register("/accesslog/list", this::handleAccessLogList);
+    }
+
+    /** 访问日志查询：clientKey/port 可选过滤 */
+    private ApiResponse handleAccessLogList(FullHttpRequest request) {
+        Map<String, Object> params = Json.fromJson(ApiRequests.body(request),
+                new TypeToken<Map<String, Object>>() { }.getType());
+        int limit = params != null && params.get("limit") instanceof Number n ? n.intValue() : 200;
+        String clientKey = params != null && params.get("clientKey") instanceof String s
+                && !s.isBlank() ? s.trim() : null;
+        Integer port = params != null && params.get("port") instanceof Number n ? n.intValue() : null;
+        return ApiResponse.okData(app.accessLog().list(limit, clientKey, port));
     }
 
     /** 踢掉连接：body {"clientKey":"...","userId":"..."} */
